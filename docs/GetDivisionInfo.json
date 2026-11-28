@@ -1,0 +1,222 @@
+{
+  "statusId": 1,
+  "statusMsg": "Ok",
+  "data": {
+    "divisionInfo": {
+      "id": 21810,
+      "divisionName": "2026/27",
+      "divisionSuffixname": "",
+      "divisionType": 1,
+      "durationFrom": {
+        "formattedShort": "01.08.26",
+        "formattedLong": "01. August 2026",
+        "timestamp": 1785535200000,
+        "value": "2026-08-01",
+        "diffToNow": -9954020.6333567
+      },
+      "durationUntil": {
+        "formattedShort": "31.07.27",
+        "formattedLong": "31. July 2027",
+        "timestamp": 1816984800000,
+        "value": "2027-07-31",
+        "diffToNow": 21495579.3666433
+      },
+      "minRound": 0,
+      "maxRound": 0,
+      "currentRound": 0,
+      "teams": [
+        48153,
+        48157,
+        48152,
+        48156,
+        55853,
+        48155,
+        48151,
+        48154,
+        63161,
+        55855,
+        71183,
+        71184,
+        71182
+      ],
+      "isCalculated": true,
+      "permalinks": []
+    },
+    "divisions": [
+      {
+        "id": 21811,
+        "divisionName": "2026/27 Regular Season",
+        "divisionSuffixname": "",
+        "divisionType": 11,
+        "teams": [],
+        "isCalculated": false,
+        "isDeleted": false,
+        "permalinks": []
+      },
+      {
+        "id": 21812,
+        "divisionName": "2026/27 Playoffs",
+        "divisionSuffixname": "",
+        "divisionType": 12,
+        "teams": [],
+        "isCalculated": false,
+        "isDeleted": false,
+        "permalinks": []
+      },
+      {
+        "id": 21813,
+        "divisionName": "U23",
+        "divisionSuffixname": "",
+        "divisionType": 21,
+        "teams": [
+          48153,
+          48157,
+          48152,
+          48156,
+          55853,
+          48155,
+          48151,
+          48154,
+          63161,
+          55855,
+          71183,
+          71184
+        ],
+        "isCalculated": true,
+        "isDeleted": false,
+        "permalinks": []
+      },
+      {
+        "id": 21814,
+        "divisionName": "Vriendschappelijke wedstrijden",
+        "divisionSuffixname": "",
+        "divisionType": 21,
+        "teams": [
+          71182
+        ],
+        "isCalculated": true,
+        "isDeleted": false,
+        "permalinks": []
+      }
+    ],
+    "teams": [
+      {
+        "id": 48151,
+        "shortname": "EIN-U23",
+        "longname": "Eindhoven Kemphanen U23",
+        "suffixname": "",
+        "clubCode": "EIN_KEM",
+        "teamCode": "U23_1",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 48152,
+        "shortname": "LEE-U23",
+        "longname": "OG Capitals Leeuwarden/GIJS Groningen U23",
+        "suffixname": "",
+        "clubCode": "GRO_GIJ",
+        "teamCode": "U23",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 48153,
+        "shortname": "TIL-U23",
+        "longname": "Tilburg Trappers U23",
+        "suffixname": "",
+        "clubCode": "TIL_TRA",
+        "teamCode": "U23_1",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 48154,
+        "shortname": "HEE-U23",
+        "longname": "Heerenveen Flyers U23",
+        "suffixname": "",
+        "clubCode": "HEE_FLY",
+        "teamCode": "U23",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 48155,
+        "shortname": "AMS-U23",
+        "longname": "Amsterdam Tigers U23",
+        "suffixname": "",
+        "clubCode": "AMS_TIG",
+        "teamCode": "U23_1",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 48156,
+        "shortname": "BOS-U23",
+        "longname": "Red Eagles 's-Hertogenbosch U23",
+        "suffixname": "",
+        "clubCode": "DBO_RED",
+        "teamCode": "U23_1",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 48157,
+        "shortname": "DHA-U23",
+        "longname": "Hijs Hokij Den Haag U23",
+        "suffixname": "",
+        "clubCode": "DHA_HIJ",
+        "teamCode": "U23_1",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 55853,
+        "shortname": "DOR-U23",
+        "longname": "Dordrecht Lions U23",
+        "suffixname": "",
+        "clubCode": "DOR_LIO",
+        "teamCode": "U_23",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 55855,
+        "shortname": "NIJ-U23",
+        "longname": "Nijmegen Devils U23",
+        "suffixname": "",
+        "clubCode": "NIJ_DEV",
+        "teamCode": "U23",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 63161,
+        "shortname": "Smoke Eaters Geleen U23",
+        "longname": "Smoke Eaters Geleen U23",
+        "suffixname": "",
+        "clubCode": "GEL_SMO",
+        "teamCode": "U23_1",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 71182,
+        "shortname": "Vriendschappelijke wedstrijden Team 1",
+        "longname": "Vriendschappelijke wedstrijden Team 1",
+        "suffixname": null,
+        "clubCode": null,
+        "teamCode": null,
+        "leagueCode": "U23"
+      },
+      {
+        "id": 71183,
+        "shortname": "UD U23",
+        "longname": "Utrecht Dragons U23",
+        "suffixname": "",
+        "clubCode": "UTR_YCU",
+        "teamCode": "U23_1",
+        "leagueCode": "U23"
+      },
+      {
+        "id": 71184,
+        "shortname": "ZOE-U23",
+        "longname": "Zoetermeer Panters U23",
+        "suffixname": "",
+        "clubCode": "ZOE_PAN",
+        "teamCode": "U23_1",
+        "leagueCode": "U23"
+      }
+    ]
+  }
+}

@@ -1,0 +1,90 @@
+{
+  "statusId": 1,
+  "statusMsg": "Ok",
+  "data": [
+    {
+      "leagueId": 355,
+      "leagueName": "IJshockey Nederland - U11/U9",
+      "leagueCode": "U11U9",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 409,
+      "leagueName": "IJshockey Nederland - U23",
+      "leagueCode": "U23",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 346,
+      "leagueName": "IJshockey Nederland - U15",
+      "leagueCode": "U15",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 350,
+      "leagueName": "IJshockey Nederland - Junioren U17",
+      "leagueCode": "JRU17",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 345,
+      "leagueName": "IJshockey Nederland - U17",
+      "leagueCode": "U17",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 409,
+      "leagueName": "IJshockey Nederland - U23",
+      "leagueCode": "U23",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 349,
+      "leagueName": "IJshockey Nederland - Vrouwen",
+      "leagueCode": "VR",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 339,
+      "leagueName": "IJshockey Nederland - 2e Divisie",
+      "leagueCode": "2E",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 340,
+      "leagueName": "IJshockey Nederland - 3e Divisie",
+      "leagueCode": "3E",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 341,
+      "leagueName": "IJshockey Nederland - 4e Divisie",
+      "leagueCode": "4E",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 342,
+      "leagueName": "IJshockey Nederland - 5e Divisie",
+      "leagueCode": "5E",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 343,
+      "leagueName": "IJshockey Nederland - 6e Divisie",
+      "leagueCode": "6E",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 347,
+      "leagueName": "IJshockey Nederland - U13",
+      "leagueCode": "U13",
+      "parentLeagueId": 319
+    },
+    {
+      "leagueId": 338,
+      "leagueName": "IJshockey Nederland - Eredivisie",
+      "leagueCode": "ERE",
+      "parentLeagueId": 319
+    }
+  ]
+}

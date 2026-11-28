@@ -1,0 +1,22 @@
+{
+  "statusId": 1,
+  "statusMsg": "Ok",
+  "data": [
+    {
+      "seasonId": 13396,
+      "seasonName": "2023/24"
+    },
+    {
+      "seasonId": 16163,
+      "seasonName": "2024/25"
+    },
+    {
+      "seasonId": 18781,
+      "seasonName": "2025/26"
+    },
+    {
+      "seasonId": 21810,
+      "seasonName": "2026/27"
+    }
+  ]
+}
