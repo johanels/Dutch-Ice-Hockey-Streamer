@@ -2,6 +2,7 @@ package com.example.dutch_ice_hockey_streamer.submenus
 
 import android.content.res.Configuration
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -12,8 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
@@ -21,6 +20,7 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
@@ -37,32 +37,51 @@ import org.junit.runner.RunWith
 class HockeySettingsDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<HockeyTestActivity>()
 
-    @Test fun savedCredentialsAreEditableAndKeyIsMaskedUntilRevealed() {
+    @Test fun savedCredentialsAreEditableAndKeyIsVisible() {
         var saved by mutableStateOf<HockeyCredentials?>(null)
         var submitted: Pair<String, String>? = null
         compose.setContent {
             var key by remember { mutableStateOf("") }
             var site by remember { mutableStateOf("") }
-            var visible by remember { mutableStateOf(false) }
             LaunchedEffect(saved) { saved?.let { key = it.apiKey; site = it.referer } }
             MaterialTheme {
-                HockeyCredentialFields(key, { key = it }, site, { site = it }, visible,
-                    { visible = !visible }, saved != null, saved != null, false) { api, ref ->
+                HockeyCredentialFields(key, { key = it }, site, { site = it }, false) { api, ref ->
                     submitted = api to ref
                 }
             }
         }
         compose.runOnIdle { saved = HockeyCredentials("test-key", "test-site") }
         compose.onNodeWithText("Reference site").assertTextContains("test-site")
-        val masked = compose.onNodeWithText("API key").fetchSemanticsNode()
-        assertNotNull(masked.config.getOrNull(SemanticsProperties.Password))
-        compose.onNodeWithText("Show").performClick()
         compose.onNodeWithText("API key").assertTextContains("test-key")
         compose.onNodeWithText("Reference site").performTextReplacement("new-site")
         compose.onNodeWithText("Save credentials").performClick()
         compose.runOnIdle { assertEquals("test-key" to "new-site", submitted) }
-        compose.onNodeWithText("Hide").performClick()
-        assertNotNull(compose.onNodeWithText("API key").fetchSemanticsNode().config.getOrNull(SemanticsProperties.Password))
+    }
+
+    @Test fun browserBackControlsReturnFromGamesToDivisions() {
+        var level by mutableStateOf(3)
+        var exited = false
+        compose.setContent {
+            MaterialTheme {
+                Column {
+                    HockeySettingsTopBar(level > 0, false, { level-- }, { exited = true })
+                    HockeyBrowserBackButton(level, false, true) { level-- }
+                }
+            }
+        }
+        compose.onNodeWithText("Back to divisions").performClick()
+        compose.runOnIdle { assertEquals(2, level) }
+        compose.runOnIdle { level = 3 }
+        compose.onNodeWithContentDescription("Back in game browser").performClick()
+        compose.runOnIdle { assertEquals(2, level) }
+        compose.runOnIdle {
+            level = 3
+            compose.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        compose.runOnIdle {
+            assertEquals(2, level)
+            assertFalse(exited)
+        }
     }
 
     @Test fun gridSwitchesBetweenTwoLandscapeColumnsAndOnePortraitColumn() {

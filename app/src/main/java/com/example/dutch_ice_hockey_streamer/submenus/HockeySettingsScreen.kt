@@ -3,6 +3,7 @@ package com.example.dutch_ice_hockey_streamer.submenus
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.content.res.Configuration
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -75,11 +76,12 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
         )
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("HockeyData API") }, navigationIcon = {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-        })
+        HockeySettingsTopBar(
+            canBrowseBack = state.loaded && state.level > 0,
+            loading = state.loading,
+            onBrowseBack = viewModel::back,
+            onExit = onBack
+        )
     }) { padding ->
         HockeySettingsGrid(
             orientation = LocalConfiguration.current.orientation,
@@ -165,9 +167,6 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                             Button(enabled = state.credentialsReady && !state.loading,
                                 onClick = { viewModel.openLeagues() }) { Text("Browse leagues") }
                         } else {
-                            if (state.level > 0) {
-                                OutlinedButton(enabled = !state.loading, onClick = viewModel::back) { Text("Back") }
-                            }
                             if (state.level != 4 || state.activeGame == null) {
                                 OutlinedButton(enabled = !state.loading, onClick = viewModel::refresh) { Text("Refresh") }
                             }
@@ -186,6 +185,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
             if (state.loaded) {
                 item(key = "resultsHeading", span = { GridItemSpan(maxLineSpan) }) {
                     Column {
+                        HockeyBrowserBackButton(state.level, state.loading, state.division != null, viewModel::back)
                         Text(when (state.level) {
                             0 -> "Leagues"
                             1 -> "Seasons · ${state.league?.name}"
@@ -261,6 +261,40 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
             }
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun HockeySettingsTopBar(
+    canBrowseBack: Boolean,
+    loading: Boolean,
+    onBrowseBack: () -> Unit,
+    onExit: () -> Unit
+) {
+    BackHandler(enabled = canBrowseBack && !loading, onBack = onBrowseBack)
+    TopAppBar(title = { Text("HockeyData API") }, navigationIcon = {
+        IconButton(
+            enabled = !canBrowseBack || !loading,
+            onClick = if (canBrowseBack) onBrowseBack else onExit
+        ) {
+            Icon(
+                Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = if (canBrowseBack) "Back in game browser" else "Back to settings"
+            )
+        }
+    })
+}
+
+@Composable
+internal fun HockeyBrowserBackButton(level: Int, loading: Boolean, hasDivision: Boolean, onBack: () -> Unit) {
+    val destination = when (level) {
+        1 -> "leagues"
+        2 -> "seasons"
+        3 -> "divisions"
+        4 -> if (hasDivision) "games" else "game browsing"
+        else -> return
+    }
+    OutlinedButton(enabled = !loading, onClick = onBack) { Text("Back to $destination") }
 }
 
 internal fun hockeySettingsColumns(orientation: Int): Int =

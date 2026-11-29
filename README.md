@@ -13,10 +13,18 @@ Dutch Ice Hockey Streamer is an Android app for live video production, with tool
 
 These example graphics use sample teams and players.
 
-<p align="center">
-  <img src="docs/images/hockey-start-graphic.png" alt="Hockey game opening graphic with home and away teams" width="48%">
-  <img src="docs/images/hockey-lineup-graphic.png" alt="Hockey player lineup graphic" width="48%">
-</p>
+| Overlays | Overlays |
+| --- | --- |
+| ![Start Overlay](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Start.jpg) | ![Standby Overlay](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Standby.jpg) |
+| ![Start End](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20End.jpg) | ![Standby Teams](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Teams.jpg) |
+| ![Start Overlay](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Scoreboard.jpg) | ![Standby Overlay](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Lineups.jpg) |
+| ![Start Overlay](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Events.jpg) |  |
+
+<div align="center">
+  <img src="docs/images/Dutch Ice Hockey Streamer v0.1.0-beta.1 Start.jpg" alt="Overlay Start">
+  <img src="docs/images/Dutch Ice Hockey Streamer v0.1.0-beta.1 Standby.jpg" alt="Overlay Standby">
+  <img src="docs/images/Dutch Ice Hockey Streamer v0.1.0-beta.1 Standby.jpg" alt="Overlay Standby">
+</div>
 
 ## Install
 
