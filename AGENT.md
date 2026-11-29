@@ -20,11 +20,11 @@ Reference folders are never build dependencies. Use independent code and properl
 - Package: `com.example.dutch_ice_hockey_streamer`
 - Kotlin 2.x / Jetpack Compose / Material 3
 - Android baseline: minSdk 36 (Android 16), targetSdk 37, compileSdk 37.1 (required by Compose dependencies)
-- Toolchain from supplied Android README: AGP 9.5.0, Gradle 9.8, JDK 21+, daemon toolchain 25 via foojay; SDK platform 37.1 / build tools 36.0.0
+- Toolchain: Kotlin 2.4.21, AGP 9.5.3, Gradle wrapper 9.9.3; SDK platform 37.1 / build tools 36.0.0
 
-Gradle files, merged manifest and actual test reports are authoritative. The old AGENT header's minSdk 26 / targetSdk 35 is stale relative to the supplied Android README. No build or source checkout inspection was performed in this documentation update.
+The application build declares minSdk 36, targetSdk 37 and compileSdk 37.1. Gradle files and the merged manifest are authoritative for build configuration; actual test reports and device evidence are required for verification claims.
 
-[Workspace README](../README.md) owns the folder map and cross-project scope. [Android README](README.md) owns setup, documented features and user-facing goals. This file owns engineering constraints and detailed contracts. Keep all three consistent after meaningful changes.
+[Workspace README](../README.md) owns the folder map and cross-project scope. This repository's `README.md` is for app users and owns the product overview, installation and first-use guidance. This file owns engineering constraints, detailed behavior contracts and development guidance. Keep the documents consistent after meaningful changes.
 
 ## 3. Ultimate goals and acceptance gates
 
@@ -332,6 +332,16 @@ The previous AGENT analysis contained assumptions that conflict with newer secti
 5. Run targeted JVM checks, builds and device tests; inspect which tests actually executed.
 6. Update status as documented/planned/research/verified with evidence. Record device, OS, codec, dimensions, FPS, bitrate, stream duration and failures for performance claims.
 7. Update both READMEs and this guide. Commit descriptive changes and push to the appropriate Android/backend origin only in an environment with actual repository access.
+
+Common local Android checks:
+
+```sh
+./gradlew :app:assembleDebug
+./gradlew :app:testDebugUnitTest
+./gradlew :app:installDebug
+```
+
+Run only the smallest checks that cover a change. Device tests may alter or erase app settings; inspect their setup and cleanup before running them on a device with user data.
 
 Priorities: baseline hardening → session/source/scene foundation → input/output qualification → replay/operator tools → advanced transport and remote-production research.
 
