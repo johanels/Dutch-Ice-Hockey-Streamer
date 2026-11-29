@@ -20,12 +20,6 @@ These example graphics use sample teams and players.
 | ![Start Overlay](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Scoreboard.jpg) | ![Standby Overlay](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Lineups.jpg) |
 | ![Start Overlay](docs/images/Dutch%20Ice%20Hockey%20Streamer%20v0.1.0-beta.1%20Events.jpg) |  |
 
-<div align="center">
-  <img src="docs/images/Dutch Ice Hockey Streamer v0.1.0-beta.1 Start.jpg" alt="Overlay Start">
-  <img src="docs/images/Dutch Ice Hockey Streamer v0.1.0-beta.1 Standby.jpg" alt="Overlay Standby">
-  <img src="docs/images/Dutch Ice Hockey Streamer v0.1.0-beta.1 Standby.jpg" alt="Overlay Standby">
-</div>
-
 ## Install
 
 The app requires a phone or tablet running **Android 16 or newer**, with a working camera and microphone.
