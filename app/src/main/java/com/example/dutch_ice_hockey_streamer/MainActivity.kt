@@ -13,11 +13,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.example.dutch_ice_hockey_streamer.logging.AppLog
+import com.example.dutch_ice_hockey_streamer.logging.LogsScreen
 import androidx.core.content.ContextCompat
 import com.example.dutch_ice_hockey_streamer.MainPreviewScreen
 import com.example.dutch_ice_hockey_streamer.SettingsScreen
@@ -30,10 +35,13 @@ class MainActivity : ComponentActivity() {
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> }
+    ) { grants ->
+        AppLog.i("Permissions", "Permission results=$grants")
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppLog.i("Activity", "MainActivity created restored=${savedInstanceState != null}")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         if (!hasRequiredPermissions()) {
@@ -63,7 +71,7 @@ class MainActivity : ComponentActivity() {
 
                     BackHandler {
                         when (currentScreen) {
-                            "connections", "video", "audio", "music", "recording", "overlays", "about", "hockey" -> {
+                            "connections", "video", "audio", "music", "recording", "overlays", "about", "hockey", "logs" -> {
                                 currentScreen = "settings"
                                 lastBackPress = 0L
                             }
@@ -88,6 +96,7 @@ class MainActivity : ComponentActivity() {
                     }
 
                     LaunchedEffect(currentScreen) {
+                        AppLog.i("Navigation", "Screen=$currentScreen")
                         requestedOrientation = if (currentScreen == "preview") {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
@@ -95,48 +104,70 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    when (currentScreen) {
-                        "preview" -> MainPreviewScreen(
-                            viewModel = viewModel,
-                            onNavigateSettings = { currentScreen = "settings" }
-                        )
-                        "settings" -> SettingsScreen(
-                            viewModel = viewModel,
-                            onBack = { currentScreen = "preview" },
-                            onNavigateSubmenu = { submenu -> currentScreen = submenu }
-                        )
-                        "connections" -> ConnectionsScreen(
-                            viewModel = viewModel,
-                            onBack = { currentScreen = "settings" }
-                        )
-                        "video" -> VideoSettingsScreen(
-                            viewModel = viewModel,
-                            onBack = { currentScreen = "settings" }
-                        )
-                        "audio" -> AudioSettingsScreen(
-                            viewModel = viewModel,
-                            onBack = { currentScreen = "settings" }
-                        )
-                        "recording" -> RecordingSettingsScreen(
-                            viewModel = viewModel,
-                            onBack = { currentScreen = "settings" }
-                        )
-                        "music" -> MusicSettingsScreen(
-                            viewModel = viewModel,
-                            onBack = { currentScreen = "settings" }
-                        )
-                        "overlays" -> OverlaysSettingsScreen(
-                            viewModel = viewModel,
-                            onBack = { currentScreen = "settings" }
-                        )
-                        "hockey" -> HockeySettingsScreen(onBack = { currentScreen = "settings" })
-                        "about" -> AboutScreen(
-                            onBack = { currentScreen = "settings" }
-                        )
+                    val logWarning by AppLog.warning.collectAsState()
+                    Column(Modifier.fillMaxSize()) {
+                        logWarning?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
+                        }
+                        when (currentScreen) {
+                            "preview" -> MainPreviewScreen(
+                                viewModel = viewModel,
+                                onNavigateSettings = { currentScreen = "settings" }
+                            )
+                            "settings" -> SettingsScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = "preview" },
+                                onNavigateSubmenu = { submenu -> currentScreen = submenu }
+                            )
+                            "connections" -> ConnectionsScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = "settings" }
+                            )
+                            "video" -> VideoSettingsScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = "settings" }
+                            )
+                            "audio" -> AudioSettingsScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = "settings" }
+                            )
+                            "recording" -> RecordingSettingsScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = "settings" }
+                            )
+                            "music" -> MusicSettingsScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = "settings" }
+                            )
+                            "overlays" -> OverlaysSettingsScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = "settings" }
+                            )
+                            "hockey" -> HockeySettingsScreen(onBack = { currentScreen = "settings" })
+                            "logs" -> LogsScreen(onBack = { currentScreen = "settings" })
+                            "about" -> AboutScreen(
+                                onBack = { currentScreen = "settings" }
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppLog.i("Activity", "MainActivity started")
+    }
+
+    override fun onStop() {
+        AppLog.i("Activity", "MainActivity stopped")
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        AppLog.i("Activity", "MainActivity destroyed finishing=$isFinishing")
+        super.onDestroy()
     }
 
     private companion object {

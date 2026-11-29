@@ -7,7 +7,7 @@ import android.hardware.camera2.CameraManager
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.util.Size
 import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector

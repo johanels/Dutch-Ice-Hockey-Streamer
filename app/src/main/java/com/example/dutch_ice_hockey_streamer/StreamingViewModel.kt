@@ -8,7 +8,7 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import android.webkit.WebView
 import androidx.lifecycle.AndroidViewModel
@@ -54,10 +54,12 @@ class StreamingViewModel @JvmOverloads constructor(
     private var videoProbeJob: Job? = null
 
     fun cancelVideoFrameRateCheck() {
+        Log.i(TAG, "Cancel video capture check")
         videoProbeJob?.cancel()
     }
 
     fun checkVideoFrameRate(size: String, fps: Int) {
+        Log.i(TAG, "Check video capture size=$size fps=$fps")
         if (_videoProbeRunning.value) return
         if (_isRecording.value || _isStreaming.value || _isStreamConnecting.value || liveStream.isReplayBuffering) {
             _videoProbeResult.value = "Stop recording, streaming, and replay buffering before checking capture support"
@@ -164,6 +166,7 @@ class StreamingViewModel @JvmOverloads constructor(
     /** Stream lifecycle events; internal so device tests can drive the real streaming state. */
     internal val streamEvents: LiveStreamController.Listener = object : LiveStreamController.Listener {
         override fun onStreamConnected() {
+            Log.streamConnected()
             _isStreamConnecting.value = false
             _isStreaming.value = true
             _streamStatus.value = "Live: $activeConnectionTitle"
@@ -177,20 +180,24 @@ class StreamingViewModel @JvmOverloads constructor(
         }
 
         override fun onRecordingError(reason: String) {
+            Log.e(TAG, "Recording error: $reason")
             if (_isRecording.value) stopRecording()
             _messages.tryEmit("Recording error: $reason")
         }
 
         override fun onEncoderError(reason: String) {
+            Log.e(TAG, "Encoder error: $reason")
             liveStream.stopLocalReplayBuffer()
             if (_isRecording.value) stopRecording()
             reportStreamError("Encoder error: $reason")
         }
 
         override fun onOverlayFailed(id: String, reason: String) {
+            Log.e(TAG, "Overlay $id failed: $reason")
             _messages.tryEmit("Overlay \"$id\" disabled: $reason")
         }
         override fun onReplayError(reason: String) {
+            Log.e(TAG, "Replay error: $reason")
             _messages.tryEmit("Replay error: $reason")
         }
     }
@@ -213,9 +220,13 @@ class StreamingViewModel @JvmOverloads constructor(
     val replayPlaying = liveStream.replayPlaying
     val localReplayState = liveStream.localReplayState
     val savedReplays = liveStream.savedReplays
-    fun returnToLive() = liveStream.stopReplayPlayback()
+    fun returnToLive() {
+        Log.i(TAG, "Return to live requested")
+        liveStream.stopReplayPlayback()
+    }
 
     fun toggleLocalReplayBuffer() {
+        Log.i(TAG, "Toggle local replay buffer enabled=${localReplayState.value.enabled}")
         if (localReplayState.value.enabled) {
             liveStream.stopLocalReplayBuffer()
         } else if (_videoProbeRunning.value) {
@@ -227,9 +238,13 @@ class StreamingViewModel @JvmOverloads constructor(
         }
     }
 
-    fun saveLocalReplay() = liveStream.saveLocalReplay()
+    fun saveLocalReplay() {
+        Log.i(TAG, "Save local replay requested")
+        liveStream.saveLocalReplay()
+    }
 
     fun playSavedReplay(captureId: String) {
+        Log.i(TAG, "Play saved replay id=$captureId")
         if (_videoProbeRunning.value) {
             _messages.tryEmit("Wait for the camera capture check to finish")
             return
@@ -264,9 +279,18 @@ class StreamingViewModel @JvmOverloads constructor(
     /** Background music that replaces the microphone while it is muted. */
     val musicState: StateFlow<MusicState> = liveStream.musicPlayer.state
 
-    fun toggleMusicPlayback() = liveStream.musicPlayer.playPause()
-    fun skipToNextTrack() = liveStream.musicPlayer.next()
-    fun skipToPreviousTrack() = liveStream.musicPlayer.previous()
+    fun toggleMusicPlayback() {
+        Log.i(TAG, "Toggle music playback")
+        liveStream.musicPlayer.playPause()
+    }
+    fun skipToNextTrack() {
+        Log.i(TAG, "Music next track")
+        liveStream.musicPlayer.next()
+    }
+    fun skipToPreviousTrack() {
+        Log.i(TAG, "Music previous track")
+        liveStream.musicPlayer.previous()
+    }
 
     private val _musicFolderSaving = MutableStateFlow(false)
     val musicFolderSaving = _musicFolderSaving.asStateFlow()
@@ -418,8 +442,10 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     fun toggleStreaming() {
+        Log.i(TAG, "Toggle stream live=${_isStreaming.value} connecting=${_isStreamConnecting.value}")
         if (_isStreaming.value || _isStreamConnecting.value) {
             liveStream.stopStream()
+            Log.streamStopped()
             resetStreamState("Idle")
             return
         }
@@ -435,6 +461,8 @@ class StreamingViewModel @JvmOverloads constructor(
             return
         }
         activeConnectionTitle = connection.title
+        Log.i(TAG, "Stream connection requested id=${connection.id}; " +
+            "size=${current.videoSize} fps=${current.framerate} codec=${current.codec}")
         val error = liveStream.startStream(url, current, liveStream.sensorFps(current))
         if (error != null) {
             reportStreamError(error)
@@ -445,6 +473,7 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     fun toggleRecording() {
+        Log.i(TAG, "Toggle recording active=${_isRecording.value}")
         if (_isRecording.value) {
             stopRecording()
             return
@@ -455,6 +484,8 @@ class StreamingViewModel @JvmOverloads constructor(
     private fun startRecording(): String? {
         val current = settings.value
         val error = liveStream.startRecording(current, liveStream.sensorFps(current))
+        if (error != null) Log.e(TAG, "Recording start failed: $error")
+        else Log.i(TAG, "Recording started")
         if (error == null) {
             _isRecording.value = true
             startSplitTimer()
@@ -481,6 +512,7 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     fun onCameraBindFailed(reason: String) {
+        Log.e(TAG, "Camera bind failed: $reason")
         liveStream.stopLocalReplayBuffer()
         liveStream.stopStream()
         if (_isRecording.value) stopRecording()
@@ -489,6 +521,7 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     private fun stopRecording() {
+        Log.i(TAG, "Stop recording")
         splitJob?.cancel()
         splitJob = null
         val file = liveStream.stopRecording()
@@ -499,6 +532,8 @@ class StreamingViewModel @JvmOverloads constructor(
     private fun publishRecording(file: File) {
         viewModelScope.launch {
             val saved = withContext(Dispatchers.IO) { publishToMovies(file) }
+            if (saved) Log.i(TAG, "Recording published to Movies file=${file.name}")
+            else Log.e(TAG, "Recording publish failed file=${file.name}")
             _messages.tryEmit(if (saved) "Recording saved to Movies" else "Could not save recording")
         }
     }
@@ -537,11 +572,13 @@ class StreamingViewModel @JvmOverloads constructor(
 
     private fun reportStreamError(reason: String) {
         Log.e("StreamingViewModel", "Reported stream error: $reason")
+        Log.streamStopped()
         resetStreamState("Stream error: $reason")
         _messages.tryEmit("Stream error: $reason")
     }
 
     override fun onCleared() {
+        Log.i(TAG, "Streaming owner released")
         liveStream.release()
     }
 

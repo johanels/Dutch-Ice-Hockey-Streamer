@@ -7,7 +7,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import java.io.Closeable
 
 /** Local playback never uses a USB microphone's output endpoint. */

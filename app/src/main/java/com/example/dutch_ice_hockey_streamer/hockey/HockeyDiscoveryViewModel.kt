@@ -16,6 +16,7 @@ import android.net.Uri
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
 import java.io.IOException
+import com.example.dutch_ice_hockey_streamer.logging.AppLog
 
 data class HockeyDiscoveryState(
     val credentialsReady: Boolean = false,
@@ -41,6 +42,12 @@ data class HockeyDiscoveryState(
     val recoveryWarning: String? = null,
     val persistenceWarning: String? = null
 )
+
+internal fun HockeyDiscoveryState.browserBack(): HockeyDiscoveryState = when {
+    loading -> this
+    level == 4 && division == null -> copy(level = 0, loaded = false, status = null)
+    else -> copy(level = (level - 1).coerceAtLeast(0), loaded = true, status = null)
+}
 
 internal const val EVENT_REFRESH_WARNING = "HockeyData events could not be refreshed; showing the last available events."
 internal const val EVENT_CREDENTIALS_WARNING = "HockeyData credentials are unavailable; events cannot refresh."
@@ -77,10 +84,12 @@ internal fun startHockeyGame(
                     eventWarning = null, recoveryWarning = null, persistenceWarning = null) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not start game session", e)
                 try {
                     onFailure()
-                } catch (_: Exception) {
+                } catch (cleanup: Exception) {
+                    AppLog.e("Hockey", "Failed start cleanup failed", cleanup)
                 }
                 state.update { it.copy(loading = false, status = "Could not save the game session.") }
             }
@@ -133,7 +142,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 _savedCredentials.value = credentials
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not read credentials", e)
                 status = "Could not read HockeyData credentials. Enter them again."
             }
             _state.update { it.copy(credentialsReady = credentials != null) }
@@ -144,10 +154,27 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                         it.copy(prepared = restored.session.prepared, activeGame = restored.game,
                             graphic = restored.session.graphic)
                     }
+                    try {
+                        AppLog.beginGame(logSessionId(restored.game), gameDescription(restored.session.prepared))
+                        logGame("Restored paused game", restored.game)
+                    } catch (e: IOException) {
+                        AppLog.e("Hockey", "Restored game log unavailable", e)
+                    } catch (e: SecurityException) {
+                        AppLog.e("Hockey", "Restored game log access denied", e)
+                    }
+                } else {
+                    try {
+                        AppLog.endGame("No saved active game at startup")
+                    } catch (e: IOException) {
+                        AppLog.e("Hockey", "Could not close previous game log", e)
+                    } catch (e: SecurityException) {
+                        AppLog.e("Hockey", "Previous game log access denied", e)
+                    }
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not restore game session", e)
                 _state.update { it.copy(recoveryWarning = SESSION_RECOVERY_WARNING) }
             }
             try {
@@ -156,7 +183,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not restore branding", e)
                 status = "Could not restore hockey branding settings."
             }
             _state.update { it.copy(loading = false, status = status) }
@@ -164,6 +192,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun saveBranding(branding: HockeyBranding) {
+        AppLog.i("Hockey", "Save branding and messages (text and images omitted)")
         if (_state.value.loading || _state.value.brandingLoading) return
         viewModelScope.launch {
             _state.update { it.copy(brandingLoading = true) }
@@ -172,13 +201,15 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 _state.update { it.copy(branding = branding, brandingLoading = false, status = "Hockey branding saved.") }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not save branding", e)
                 _state.update { it.copy(brandingLoading = false, status = "Could not save hockey branding settings.") }
             }
         }
     }
 
     fun importBrandLogo(uri: Uri) {
+        AppLog.i("Hockey", "Import broadcaster logo")
         if (_state.value.brandingLoading) return
         viewModelScope.launch {
             _state.update { it.copy(brandingLoading = true, status = null) }
@@ -191,6 +222,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not import broadcaster logo", e)
                 _state.update {
                     it.copy(brandingLoading = false, status = e.message ?: "Could not import broadcaster logo.")
                 }
@@ -204,6 +236,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun saveCredentials(apiKey: String, referer: String) {
+        AppLog.i("Hockey", "Save credentials (values omitted)")
         if (_state.value.loading) return
         if (apiKey.isBlank() || referer.isBlank()) {
             _state.update { it.copy(status = "Enter both the API key and referer.") }
@@ -219,7 +252,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 _state.update { it.copy(credentialsReady = true, loading = false, status = null) }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not save credentials", e)
                 _state.update { it.copy(loading = false, status = "Could not securely save HockeyData credentials.") }
             }
         }
@@ -251,7 +285,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                     schedule.warning?.let { warnings += "${division.name}: $it" }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLog.w("Hockey", "Division ${division.id} game count failed", e)
                     failures += division.id
                 }
             }
@@ -285,6 +320,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun prepareGame(game: HockeyScheduleGame, refresh: Boolean = false) = load(4) { credentials ->
+        AppLog.i("Hockey", "Prepare game ${game.id}: ${game.homeName} vs ${game.awayName}; refresh=$refresh")
         val active = _state.value.activeGame
         if (active != null) {
             if (active.gameId != game.id) {
@@ -301,10 +337,18 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         if (endingGame) return
         startHockeyGame(viewModelScope, _state, persistenceMutex,
             save = { prepared, game ->
+                AppLog.beginGame(logSessionId(game), gameDescription(prepared))
                 gameStore.save(game, SystemClock.elapsedRealtime())
                 sessionStore.save(prepared, graphic = null, sessionId = game.sessionId)
+                logGame("Game ready", game)
+                hockeyLogEvents(prepared).forEach {
+                    AppLog.i("Hockey", "Prepared backend event (historical; not event wall time): $it")
+                }
             },
-            onFailure = { gameStore.clear() })
+            onFailure = {
+                gameStore.clear()
+                AppLog.endGame("GAME START FAILED")
+            })
     }
 
     fun selectGraphic(graphic: HockeyGraphic?) {
@@ -312,6 +356,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         val active = state.activeGame ?: return
         val now = SystemClock.elapsedRealtime()
         val updated = if (graphic == null) active.pause(now) else active.at(now)
+        logGame("Graphic selected=${graphic?.name ?: "hidden"}", updated)
         _state.update { it.copy(graphic = graphic, activeGame = updated) }
         persist(saveSession = true)
     }
@@ -322,32 +367,42 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         if (state.graphic == null) return
         val now = SystemClock.elapsedRealtime()
         val updated = if (muted) game.pause(now) else game.start(now)
+        logGame(if (muted) "Clock paused by microphone mute" else "Clock started by microphone unmute", updated)
         _state.update { it.copy(activeGame = updated) }
         persist()
     }
 
-    fun adjustScore(side: HockeySide, delta: Int) = updateGame { it.changeScore(side, delta) }
+    fun adjustScore(side: HockeySide, delta: Int) = updateGame("Score adjusted side=$side delta=$delta") {
+        it.at(SystemClock.elapsedRealtime()).changeScore(side, delta)
+    }
 
     fun correctClock(period: Int, minutes: Int, seconds: Int) {
-        if (period !in 1..3 || minutes !in 0..20 || seconds !in 0..59 || (minutes == 20 && seconds != 0)) return
+        if (period !in 1..3 || minutes !in 0..20 || seconds !in 0..59 || (minutes == 20 && seconds != 0)) {
+            AppLog.w("Hockey", "Rejected invalid clock correction period=$period minutes=$minutes seconds=$seconds")
+            return
+        }
         val current = _state.value.activeGame ?: return
         val now = SystemClock.elapsedRealtime()
         val corrected = current.correctPeriodClock(period, (minutes * 60L + seconds) * 1_000L, now)
+        logGame("Clock corrected from P${current.period} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
         _state.update { it.copy(activeGame = corrected) }
         persist()
     }
 
     fun addPenalty(side: HockeySide, minutes: Int, playerId: String? = null) {
         val id = java.util.UUID.randomUUID().toString()
-        updateGame { it.addPenalty(id, side, minutes, playerId, SystemClock.elapsedRealtime()) }
+        updateGame("Penalty added id=$id side=$side minutes=$minutes playerId=$playerId") {
+            it.addPenalty(id, side, minutes, playerId, SystemClock.elapsedRealtime())
+        }
     }
 
     fun removePenalty(id: String) =
-        updateGame { it.removePenalty(id, SystemClock.elapsedRealtime()) }
+        updateGame("Penalty removed id=$id") { it.removePenalty(id, SystemClock.elapsedRealtime()) }
 
     fun endGame() {
         val state = _state.value
         if (state.activeGame == null || state.loading || endingGame) return
+        logGame("End game requested", state.activeGame.at(SystemClock.elapsedRealtime()))
         eventRefreshJob?.cancel()
         eventRefreshJob = null
         endingGame = true
@@ -360,6 +415,13 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                     if (cacheKey != null) discoveryCache.delete(cacheKey)
                     sessionStore.save(null, null)
                     gameStore.clear()
+                    try {
+                        AppLog.endGame()
+                    } catch (e: IOException) {
+                        AppLog.e("Hockey", "Game ended but log could not be closed", e)
+                    } catch (e: SecurityException) {
+                        AppLog.e("Hockey", "Game ended but log storage access was denied", e)
+                    }
                     val status = if (state.prepared?.mediaCacheKey == null) {
                         "Game ended. The older image cache could not be verified and may remain on this device."
                     } else "Game ended."
@@ -367,7 +429,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                         eventWarning = null, persistenceWarning = null) }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLog.e("Hockey", "Could not end game", e)
                     _state.update { it.copy(loading = false, status = "Could not end the saved game session.") }
                 } finally {
                     endingGame = false
@@ -377,6 +440,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun setProductionActive(active: Boolean) {
+        if (productionActive != active) AppLog.i("Hockey", "Production preview active=$active")
         productionActive = active
         if (!active) {
             refreshCountdownSeconds = 0
@@ -385,12 +449,16 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun retrySaveGame() = persist(saveSession = true)
+    fun retrySaveGame() {
+        AppLog.i("Hockey", "Retry game persistence")
+        persist(saveSession = true)
+    }
 
-    private fun updateGame(transform: (HockeyGame) -> HockeyGame) {
+    private fun updateGame(action: String, transform: (HockeyGame) -> HockeyGame) {
         val state = _state.value
         val current = state.activeGame ?: return
         val updated = transform(current)
+        logGame(action, updated)
         _state.update { it.copy(activeGame = updated) }
         persist()
     }
@@ -410,7 +478,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                     _state.update { it.copy(persistenceWarning = null) }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    AppLog.e("Hockey", "Could not persist game", e)
                     _state.update { it.copy(persistenceWarning = SESSION_SAVE_WARNING) }
                 }
             }
@@ -430,6 +499,11 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 val now = SystemClock.elapsedRealtime()
                 val current = game.at(now)
                 if (current != game) {
+                    if (game.runningSinceMillis != null && current.runningSinceMillis == null) {
+                        logGame("Period clock reached zero", current)
+                    }
+                    game.penalties.filter { it.isActive(game.elapsedMillis) && !it.isActive(current.elapsedMillis) }
+                        .forEach { logGame("Penalty expired id=${it.id} side=${it.side} playerId=${it.playerId}", current) }
                     _state.update { it.copy(activeGame = current) }
                     persist()
                 }
@@ -454,10 +528,16 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 val result = discovery.refreshEvents(credentials, prepared.game)
                 if (!productionActive || !_state.value.matchesEventRefresh(prepared)) return@launch
                 _state.update { it.applyEventRefresh(prepared, result) }
+                AppLog.i("Hockey", "Events refreshed cached=${result.cached} reportChanged=${result.value.toString() != prepared.report.toString()}")
+                if (!result.cached) {
+                    hockeyLogEventChanges(prepared, prepared.copy(report = result.value))
+                        .forEach { AppLog.i("Hockey", it) }
+                }
                 persist(saveSession = true)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.w("Hockey", "Event refresh failed", e)
                 if (productionActive) {
                     _state.update {
                         if (it.matchesEventRefresh(prepared)) {
@@ -470,11 +550,12 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun back() {
-        if (_state.value.loading) return
-        _state.update { it.copy(level = (it.level - 1).coerceAtLeast(0), loaded = true, status = null) }
+        AppLog.i("Hockey", "Browse back")
+        _state.update { it.browserBack() }
     }
 
     fun showActiveGame() {
+        AppLog.i("Hockey", "Show active game")
         if (_state.value.activeGame == null || _state.value.loading) return
         _state.update { it.copy(level = 4, loaded = true, status = null) }
     }
@@ -491,6 +572,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     }
 
     private fun <T> load(level: Int, block: suspend (HockeyCredentials) -> HockeyDiscoveryResult<T>) {
+        AppLog.i("Hockey", "Discovery requested level=$level")
         if (_state.value.loading) return
         val currentCredentials = credentials ?: run {
             _state.update { it.copy(status = "Save your HockeyData credentials first.") }
@@ -500,6 +582,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         viewModelScope.launch {
             try {
                 val result = block(currentCredentials)
+                AppLog.i("Hockey", "Discovery completed level=$level cached=${result.cached} warning=${result.warning}")
                 _state.update {
                     it.copy(level = level, loaded = true, loading = false,
                         status = result.warning ?: if (result.cached) "Showing cached data." else null)
@@ -507,6 +590,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HockeyDataException) {
+                AppLog.w("Hockey", "Discovery rejected level=$level", e)
                 val rejectedCredentials = e.message.orEmpty().contains("credentials")
                 if (rejectedCredentials) {
                     credentials = null
@@ -517,12 +601,26 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 } else {
                     _state.update { it.copy(loading = false, status = e.message ?: "HockeyData request failed.") }
                 }
-            } catch (_: IOException) {
+            } catch (e: IOException) {
+                AppLog.e("Hockey", "Discovery storage failed level=$level", e)
                 _state.update { it.copy(loading = false,
                     status = "Could not save HockeyData cache. Check device storage and try again.") }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Discovery failed level=$level", e)
                 _state.update { it.copy(loading = false, status = "HockeyData cache or response could not be read.") }
             }
         }
+
+    }
+
+    private fun logSessionId(game: HockeyGame) = game.sessionId ?: "legacy-${game.gameId}"
+
+    private fun gameDescription(prepared: HockeyPreparedGame) =
+        "id=${prepared.game.id}; ${prepared.game.homeName} vs ${prepared.game.awayName}"
+
+    private fun logGame(action: String, game: HockeyGame) {
+        AppLog.i("Hockey", "$action; game=${game.gameId} period=${game.period} " +
+            "clock=${formatGameClock(game.remainingMillis)} running=${game.runningSinceMillis != null} " +
+            "score=${game.homeScore}-${game.awayScore}")
     }
 }

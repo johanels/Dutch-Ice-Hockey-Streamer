@@ -183,6 +183,32 @@ private fun events(prepared: HockeyPreparedGame): JSONArray {
     return result
 }
 
+internal fun hockeyLogEvents(prepared: HockeyPreparedGame): List<String> {
+    val items = events(prepared)
+    return (0 until items.length()).map { index ->
+        val event = items.getJSONObject(index)
+        "type=${event.getString("type")} side=${event.getString("side")} " +
+            "period=${event.getInt("period")} time=${event.getString("time")} jersey=${event.getString("number")}"
+    }
+}
+
+internal fun hockeyLogEventChanges(previous: HockeyPreparedGame, next: HockeyPreparedGame): List<String> {
+    val before = hockeyLogEvents(previous).groupingBy { it }.eachCount()
+    val after = hockeyLogEvents(next).groupingBy { it }.eachCount()
+    return buildList {
+        after.forEach { (event, count) ->
+            repeat((count - (before[event] ?: 0)).coerceAtLeast(0)) {
+                add("Backend event first observed (not event wall time): $event")
+            }
+        }
+        before.forEach { (event, count) ->
+            repeat((count - (after[event] ?: 0)).coerceAtLeast(0)) {
+                add("Backend event removed or corrected: $event")
+            }
+        }
+    }
+}
+
 private fun playerName(player: JSONObject): String = listOf(
     "playerFirstname", "playerMiddlename", "playerLastname"
 ).map { player.optString(it, "").takeUnless { value -> value == "null" }.orEmpty() }

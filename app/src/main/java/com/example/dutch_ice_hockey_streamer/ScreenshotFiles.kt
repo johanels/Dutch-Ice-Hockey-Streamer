@@ -8,7 +8,7 @@ import android.net.Uri
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.provider.MediaStore
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext

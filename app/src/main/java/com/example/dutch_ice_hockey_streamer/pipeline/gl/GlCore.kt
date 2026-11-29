@@ -7,7 +7,7 @@ import android.opengl.EGLDisplay
 import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.opengl.GLES20
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 
 /**

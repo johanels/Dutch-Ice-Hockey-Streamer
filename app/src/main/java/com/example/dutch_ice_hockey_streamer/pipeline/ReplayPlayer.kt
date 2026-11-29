@@ -4,7 +4,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import com.example.dutch_ice_hockey_streamer.replay.ReplayClip
 import com.pedro.encoder.Frame

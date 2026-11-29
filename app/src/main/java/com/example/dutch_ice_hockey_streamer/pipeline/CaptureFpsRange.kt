@@ -3,7 +3,7 @@ package com.example.dutch_ice_hockey_streamer.pipeline
 import android.content.Context
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.util.Range
 
 /** An AE FPS range without the Android dependency, so the ranking can be unit tested on the JVM. */

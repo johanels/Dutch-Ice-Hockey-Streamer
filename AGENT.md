@@ -184,6 +184,34 @@ when available, with placeholders for unavailable or unsupported images.
 HockeyData reports, team details and image URLs have not been verified against
 an authorized live API. This is not yet qualified for production use.
 
+### Persistent game diagnostics
+
+`StreamerApplication` initializes `AppLog` before activity and pipeline creation.
+Route application diagnostics through `AppLog` (aliased as `Log` at existing call
+sites), never raw `android.util.Log`, except inside the logger's own failure path.
+One bounded serial worker appends and syncs files under `noBackupFilesDir/logs`;
+game creation and export use that same worker. Log write/queue failures surface
+through `AppLog.warning`. Creating a log is a prerequisite for starting a game.
+
+Each hockey session ID selects one log, with an atomic active-file marker for
+startup/crash diagnostics and resumption. Retain at most ten game files including
+the active game; fail admission if old files cannot be deleted. Filename sequence
+numbers preserve start order even across wall-clock changes. Do not prune by
+last-modified time, which changes whenever an active game receives an entry.
+Outside-game diagnostics use a separate 2 MiB application log plus one backup.
+Settings > Game logs exports copies through the document picker; those copies
+are user-owned and are not pruned.
+
+Capture wall time, timezone and device uptime at the event call, not when its
+queued write executes. Connected-stream elapsed time resets on every connection;
+it is an alignment aid, not a certified YouTube chapter offset. Hockey commands
+include local period/clock/score; automatic period completion and penalty expiry
+are logged without per-second clock spam. Backend event diffs use the existing
+normalized graphics parser and are explicitly observation-time records. Omit
+credentials, URLs, raw backend responses and graphic content. Redact URL/secret
+fields in diagnostics and exception stacks. Crash flushing is best effort and
+cannot guarantee pending writes survive an OS kill or power loss.
+
 ### Microphone-driven ice hockey clock
 
 `LiveStreamController.setAudioMuted` remains the shared mute/replacement-music control.

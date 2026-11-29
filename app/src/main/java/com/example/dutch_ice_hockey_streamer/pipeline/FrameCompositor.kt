@@ -8,7 +8,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import com.example.dutch_ice_hockey_streamer.pipeline.gl.GlCore
 import com.example.dutch_ice_hockey_streamer.pipeline.gl.GlFramebuffer

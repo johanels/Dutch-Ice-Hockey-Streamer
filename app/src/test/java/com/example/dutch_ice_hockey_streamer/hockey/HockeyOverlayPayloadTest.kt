@@ -172,6 +172,28 @@ class HockeyOverlayPayloadTest {
         assertEquals(3, items.getJSONObject(1).getInt("period"))
     }
 
+    @Test fun logEventsTrackNewRemovedAndDuplicateEventsWithoutPlayerNamesOrRawResponses() {
+        val prepared = HockeyPreparedGame(
+            HockeyScheduleGame("game", "division", "1", "2", "Home", "Away",
+                null, null, null, null, false, false),
+            JSONObject("""{"data":{"events":[
+                {"event":"homeGoal","gameTime":62,"scoredBy":{"id":"H-1","playerFirstname":"Pat","playerLastname":"Player"}}
+            ]}}"""),
+            team("H-1", "Home Player", 12), team("A-1", "Away Player", 9)
+        )
+        val summary = hockeyLogEvents(prepared).single()
+        assertEquals("type=goal side=HOME period=1 time=01:02 jersey=12", summary)
+        assertFalse(summary.contains("Player"))
+        assertTrue(hockeyLogEventChanges(prepared, prepared).isEmpty())
+        val empty = prepared.copy(report = JSONObject("""{"data":{}}"""))
+        assertTrue(hockeyLogEventChanges(empty, prepared).single().contains("first observed"))
+        assertTrue(hockeyLogEventChanges(prepared, empty).single().contains("removed or corrected"))
+        val doubled = prepared.copy(report = JSONObject(prepared.report.toString()))
+        doubled.report.getJSONObject("data").getJSONArray("events")
+            .put(JSONObject(prepared.report.getJSONObject("data").getJSONArray("events").getJSONObject(0).toString()))
+        assertEquals(1, hockeyLogEventChanges(prepared, doubled).size)
+    }
+
     private fun team(id: String, name: String, jersey: Int) = JSONObject().put("data",
         JSONObject().put("teamRoster", JSONArray().put(JSONObject()
             .put("id", id).put("playerFirstname", name.substringBefore(' '))

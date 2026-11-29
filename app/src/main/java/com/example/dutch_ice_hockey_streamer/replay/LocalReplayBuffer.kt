@@ -8,7 +8,7 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.SystemClock
 import android.os.storage.StorageManager
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File

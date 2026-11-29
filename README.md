@@ -45,4 +45,31 @@ This requires Android Studio or the Android SDK, with a compatible JDK and an An
 
 For hockey features, open **Settings → HockeyData API** to configure your authorized API access, then browse and prepare a game. You can also use the app without configuring HockeyData.
 
+## Game logs
+
+Logging is automatic. Starting a hockey game creates a durable text log; restarting
+the app resumes that same log. The app retains only the **latest 10 game sessions**,
+including the active game, deleting the oldest logs when a new game starts. Starting
+the same scheduled game again after ending it creates a new session.
+
+Open **Settings → Game logs → Export log** to save a copy for troubleshooting or
+building a YouTube description. Entries include real date/time with timezone,
+device uptime, operator actions, score and period/clock changes, penalties,
+graphics, streaming/recording/replay/music actions, and application diagnostics
+and errors. Backend event changes are logged when observed; their timestamps
+are refresh/observation times, not the exact wall-clock times of those events.
+Entries during a connected stream also include `stream=HH:MM:SS`.
+That elapsed time starts at each successful connection; align it with the actual
+YouTube video start (and account for reconnects) before using it as a chapter timestamp.
+The phone's wall clock must be correct; logging does not synchronize it.
+
+Logs are stored privately on the device, excluded from backup, and are not uploaded
+automatically. Credentials, full URLs, overlay content and raw team/roster responses
+are omitted or redacted. Review exported logs before sharing. Exported copies are
+outside the app's retention policy. Actions outside a game go to a separate
+application log with one rotated backup (approximately 2 MiB each). Storage or
+logging failures display a warning; a new game cannot start without creating its log.
+Uncaught exceptions receive a best-effort flush, but abrupt power loss or an OS
+process kill can still lose queued entries.
+
 Streaming and camera capabilities vary by device and destination. Test your setup before broadcasting live, and keep stream keys and API credentials private.

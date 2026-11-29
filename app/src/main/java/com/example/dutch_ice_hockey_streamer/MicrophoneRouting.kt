@@ -8,7 +8,7 @@ import android.media.AudioRecord
 import android.media.AudioRouting
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import java.io.Closeable
 
 enum class AudioInputSource(val description: String) {

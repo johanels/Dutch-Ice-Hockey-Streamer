@@ -3,7 +3,7 @@ package com.example.dutch_ice_hockey_streamer.pipeline
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import androidx.camera.core.CameraInfo
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.SurfaceRequest

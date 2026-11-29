@@ -1,7 +1,7 @@
 package com.example.dutch_ice_hockey_streamer.pipeline.gl
 
 import android.opengl.GLES20
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer

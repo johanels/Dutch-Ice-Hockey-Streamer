@@ -8,7 +8,7 @@ import android.opengl.GLES20
 import android.opengl.GLUtils
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import com.example.dutch_ice_hockey_streamer.pipeline.gl.MatrixUtils
 import com.example.dutch_ice_hockey_streamer.pipeline.gl.TextureProgram
 import java.io.InputStream

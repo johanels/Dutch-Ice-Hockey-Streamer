@@ -7,7 +7,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.graphics.ImageFormat
 import android.util.Size
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import java.util.Locale
 import kotlin.math.sqrt
 

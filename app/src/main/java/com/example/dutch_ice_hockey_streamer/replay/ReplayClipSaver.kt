@@ -18,7 +18,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.provider.MediaStore
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import com.example.dutch_ice_hockey_streamer.pipeline.ReplayPcmWindow
 import com.example.dutch_ice_hockey_streamer.pipeline.gl.GlCore

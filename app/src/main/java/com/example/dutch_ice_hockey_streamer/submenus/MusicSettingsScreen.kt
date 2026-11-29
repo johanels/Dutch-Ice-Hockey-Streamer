@@ -2,7 +2,7 @@ package com.example.dutch_ice_hockey_streamer.submenus
 
 import android.content.ActivityNotFoundException
 import android.net.Uri
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*

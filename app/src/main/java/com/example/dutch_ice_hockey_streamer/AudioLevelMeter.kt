@@ -5,7 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import androidx.core.content.ContextCompat
 import com.pedro.encoder.input.audio.CustomAudioEffect
 import kotlinx.coroutines.flow.MutableStateFlow

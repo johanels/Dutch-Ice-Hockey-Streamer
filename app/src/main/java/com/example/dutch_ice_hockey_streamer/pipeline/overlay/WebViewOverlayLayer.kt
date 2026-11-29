@@ -16,7 +16,7 @@ import android.opengl.GLUtils
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import android.view.View
 import android.view.ViewGroup

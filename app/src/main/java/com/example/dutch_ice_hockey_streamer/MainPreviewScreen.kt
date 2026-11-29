@@ -13,7 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.util.Range
 import android.view.PixelCopy
 import android.view.SurfaceHolder

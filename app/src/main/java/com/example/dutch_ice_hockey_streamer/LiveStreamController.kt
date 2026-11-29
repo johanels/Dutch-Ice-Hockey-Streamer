@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import com.example.dutch_ice_hockey_streamer.pipeline.CaptureFpsRange
 import com.example.dutch_ice_hockey_streamer.pipeline.GpuPipeline

@@ -183,7 +183,7 @@ internal fun parseConnections(jsonStr: String): List<RtmpConnection> {
             )
         }
     } catch (e: org.json.JSONException) {
-        e.printStackTrace()
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.e("Settings", "Could not parse connections", e)
     }
     return list
 }
@@ -300,6 +300,7 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.data.map(::capabilitiesFor).flowOn(Dispatchers.IO)
 
     suspend fun saveVerifiedVideoRate(cameraKey: String, codec: String, size: String, fps: Int) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Verified video capture camera=$cameraKey codec=$codec size=$size fps=$fps")
         context.dataStore.edit {
             it[VERIFIED_VIDEO_RATES] = it[VERIFIED_VIDEO_RATES].orEmpty() + videoRateKey(cameraKey, codec, size, fps)
         }
@@ -321,7 +322,7 @@ class SettingsRepository(private val context: Context) {
                 )
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            com.example.dutch_ice_hockey_streamer.logging.AppLog.e("Settings", "Could not parse overlay settings", e)
         }
         val overlays = list.filter {
             it.type == OVERLAY_TYPE_URL ||
@@ -362,6 +363,7 @@ class SettingsRepository(private val context: Context) {
             ?: DISABLED_OVERLAY_URL
 
     suspend fun saveConnections(connections: List<RtmpConnection>) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Save connections count=${connections.size} (credentials and URLs omitted)")
         val arr = JSONArray()
         for ((id, title, url, streamKey) in connections) {
             val obj = JSONObject().apply {
@@ -377,14 +379,18 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun updateOverlayFpsDivisor(divisor: Int) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Overlay FPS divisor=$divisor")
         context.dataStore.edit { it[OVERLAY_FPS_DIVISOR] = divisor.coerceIn(1, 4) }
     }
 
     suspend fun saveActiveConnectionId(id: String) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Select connection id=$id")
         context.dataStore.edit { it[ACTIVE_CONNECTION_ID] = id }
     }
 
     suspend fun saveOverlays(overlays: List<OverlayItemConfig>) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings",
+            "Save overlays ${overlays.map { "type=${it.type} level=${it.level} enabled=${it.enabled}" }} (content omitted)")
         val arr = JSONArray()
         for ((type, content, level, enabled) in overlays) {
             val obj = JSONObject().apply {
@@ -398,25 +404,46 @@ class SettingsRepository(private val context: Context) {
         context.dataStore.edit { it[OVERLAYS_JSON] = arr.toString() }
     }
 
-    suspend fun updateRtmpUrl(url: String) { context.dataStore.edit { it[RTMP_URL] = url } }
+    suspend fun updateRtmpUrl(url: String) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Update RTMP URL (omitted)")
+        context.dataStore.edit { it[RTMP_URL] = url }
+    }
     suspend fun updateMusicFolder(uri: String, name: String) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Update music folder (path omitted)")
         context.dataStore.edit {
             it[MUSIC_FOLDER_URI] = uri
             it[MUSIC_FOLDER_NAME] = name
         }
     }
-    suspend fun updateCodec(codec: String) { context.dataStore.edit { it[CODEC] = codec } }
-    suspend fun updateVideoSize(size: String) { context.dataStore.edit { it[VIDEO_SIZE] = size } }
-    suspend fun updateFramerate(fps: Int) { context.dataStore.edit { it[FRAMERATE] = fps } }
-    suspend fun updateAudioMuted(muted: Boolean) { context.dataStore.edit { it[AUDIO_MUTED] = muted } }
-    suspend fun updateCameraLens(lens: Int) { context.dataStore.edit { it[CAMERA_LENS] = lens } }
+    suspend fun updateCodec(codec: String) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Codec=$codec")
+        context.dataStore.edit { it[CODEC] = codec }
+    }
+    suspend fun updateVideoSize(size: String) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Video size=$size")
+        context.dataStore.edit { it[VIDEO_SIZE] = size }
+    }
+    suspend fun updateFramerate(fps: Int) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Frame rate=$fps")
+        context.dataStore.edit { it[FRAMERATE] = fps }
+    }
+    suspend fun updateAudioMuted(muted: Boolean) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Microphone muted=$muted")
+        context.dataStore.edit { it[AUDIO_MUTED] = muted }
+    }
+    suspend fun updateCameraLens(lens: Int) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Camera lens=$lens")
+        context.dataStore.edit { it[CAMERA_LENS] = lens }
+    }
     suspend fun updateCamera(cameraId: String, lens: Int) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Camera id=$cameraId lens=$lens")
         context.dataStore.edit {
             it[CAMERA_ID] = cameraId
             it[CAMERA_LENS] = lens
         }
     }
     suspend fun updateCameraZoomRatio(zoomRatio: Float) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings", "Zoom=$zoomRatio")
         context.dataStore.edit { it[CAMERA_ZOOM_RATIO] = zoomRatio }
     }
 
@@ -429,6 +456,8 @@ class SettingsRepository(private val context: Context) {
         eis: Boolean,
         ois: Boolean
     ) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings",
+            "Video focus=$focusMode WB=$whiteBalance antiFlicker=$antiFlicker exposure=$exposure encoder=$encoder EIS=$eis OIS=$ois")
         context.dataStore.edit {
             it[FOCUS_MODE] = focusMode
             it[WHITE_BALANCE] = whiteBalance
@@ -450,6 +479,8 @@ class SettingsRepository(private val context: Context) {
         ns: Boolean,
         wn: Boolean
     ) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings",
+            "Audio source=$source channels=$channels bitrate=$bitrate sampleRate=$sampleRate gain=$gain AEC=$aec NS=$ns WN=$wn")
         context.dataStore.edit {
             it[AUDIO_SOURCE] = source
             it[AUDIO_CHANNELS] = channels
@@ -468,6 +499,8 @@ class SettingsRepository(private val context: Context) {
         format: String,
         quality: Int
     ) {
+        com.example.dutch_ice_hockey_streamer.logging.AppLog.i("Settings",
+            "Recording split=$split durationMinutes=$duration screenshotFormat=$format quality=$quality")
         context.dataStore.edit {
             it[SPLIT_STREAM] = split
             it[SECTION_DURATION_MINUTES] = duration

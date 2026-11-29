@@ -1,7 +1,7 @@
 package com.example.dutch_ice_hockey_streamer.pipeline
 
 import android.media.MediaCodec
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import com.pedro.common.AudioCodec
 import com.pedro.common.ConnectChecker
 import com.pedro.common.VideoCodec

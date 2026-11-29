@@ -14,7 +14,7 @@ import android.net.Uri
 import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.DocumentsContract
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

@@ -55,7 +55,7 @@ internal object ReplaySegmentMuxer {
                     try {
                         muxer.stop()
                     } catch (e: IllegalStateException) {
-                        android.util.Log.w("ReplaySegmentMuxer", "Could not stop incomplete muxer", e)
+                        com.example.dutch_ice_hockey_streamer.logging.AppLog.w("ReplaySegmentMuxer", "Could not stop incomplete muxer", e)
                     }
                 }
                 muxer.release()
@@ -78,7 +78,7 @@ internal object ReplaySegmentMuxer {
             )
         } finally {
             if (!published && temp.exists() && !temp.delete()) {
-                android.util.Log.e("ReplaySegmentMuxer", "Could not remove incomplete replay segment: ${temp.name}")
+                com.example.dutch_ice_hockey_streamer.logging.AppLog.e("ReplaySegmentMuxer", "Could not remove incomplete replay segment: ${temp.name}")
             }
         }
     }

@@ -98,6 +98,14 @@ fun SettingsScreen(
             }
             item {
                 SettingsCategoryItem(
+                    title = "Game logs",
+                    subtitle = "Export timestamped diagnostics for the last 10 games",
+                    icon = Icons.Default.Description,
+                    onClick = { onNavigateSubmenu("logs") }
+                )
+            }
+            item {
+                SettingsCategoryItem(
                     title = "About",
                     subtitle = "App details and camera hardware reported by Android",
                     icon = Icons.Default.Info,

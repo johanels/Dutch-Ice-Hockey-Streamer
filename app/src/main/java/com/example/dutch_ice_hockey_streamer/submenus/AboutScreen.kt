@@ -2,7 +2,7 @@ package com.example.dutch_ice_hockey_streamer.submenus
 
 import android.hardware.camera2.CameraAccessException
 import android.os.Build
-import android.util.Log
+import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
