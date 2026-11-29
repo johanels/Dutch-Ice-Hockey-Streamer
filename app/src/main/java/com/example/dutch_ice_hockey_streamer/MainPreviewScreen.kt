@@ -64,6 +64,7 @@ import com.example.dutch_ice_hockey_streamer.pipeline.CaptureFpsRange
 import com.example.dutch_ice_hockey_streamer.pipeline.GpuPipeline
 import com.example.dutch_ice_hockey_streamer.pipeline.overlay.OverlaySource
 import com.example.dutch_ice_hockey_streamer.pipeline.overlay.OverlaySpec
+import com.example.dutch_ice_hockey_streamer.OVERLAY_TYPE_BUILT_IN
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
@@ -406,27 +407,33 @@ fun MainPreviewScreen(
     val enabledOverlays = appSettings.overlayItems
         .sortedBy { it.level }
         .mapNotNull { overlay -> overlay.resolvedUrl()?.let { overlay to it } }
+    val builtInOverlay = appSettings.overlayItems.firstOrNull { it.type == OVERLAY_TYPE_BUILT_IN }
     val internalGraphic = hockeyState.graphic
     // The compositor owns the overlay WebViews and their textures; the UI only describes what it wants.
     // A change to any overlay's type or URL rebuilds that one layer and leaves the rest alone.
     LaunchedEffect(enabledOverlays, internalGraphic, hockeyState.loading) {
         viewModel.setOverlays(
-            hockeyOverlaySelection(if (hockeyState.loading) null else internalGraphic, enabledOverlays.map { (overlay, url) ->
-                OverlaySpec(
-                    id = overlay.type,
-                    source = OverlaySource.Html(
-                        url = url,
-                        // The chat page needs its observer re-armed on every load; the plain URL
-                        // overlay drives itself and needs nothing.
-                        pageScript = when (overlay.type) {
-                            OVERLAY_TYPE_SOCIAL_STREAM_NINJA -> SOCIAL_STREAM_OBSERVER_SCRIPT
-                            else -> null
-                        }
-                    ),
-                    // A higher level draws later, so it ends up on top.
-                    zIndex = overlay.level
-                )
-            })
+            hockeyOverlaySelection(
+                if (hockeyState.loading) null else internalGraphic,
+                enabledOverlays.map { (overlay, url) ->
+                    OverlaySpec(
+                        id = overlay.type,
+                        source = OverlaySource.Html(
+                            url = url,
+                            // The chat page needs its observer re-armed on every load; the plain URL
+                            // overlay drives itself and needs nothing.
+                            pageScript = when (overlay.type) {
+                                OVERLAY_TYPE_SOCIAL_STREAM_NINJA -> SOCIAL_STREAM_OBSERVER_SCRIPT
+                                else -> null
+                            }
+                        ),
+                        // A higher level draws later, so it ends up on top.
+                        zIndex = overlay.level
+                    )
+                },
+                builtInEnabled = builtInOverlay?.enabled ?: true,
+                builtInLevel = builtInOverlay?.level ?: Int.MAX_VALUE
+            )
         )
     }
 

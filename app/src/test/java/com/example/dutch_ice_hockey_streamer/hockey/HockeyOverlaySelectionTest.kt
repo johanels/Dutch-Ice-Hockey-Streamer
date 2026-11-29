@@ -22,6 +22,9 @@ class HockeyOverlaySelectionTest {
             assertEquals("file:///android_asset/hockey.html", source.url)
             assertTrue(source.trustedLocalAsset)
         }
+        val configurable = hockeyOverlaySelection(HockeyGraphic.START, layers, builtInLevel = 7)
+        assertEquals(7, configurable.last().zIndex)
+        assertEquals(original, hockeyOverlaySelection(HockeyGraphic.START, layers, builtInEnabled = false))
         assertEquals(original, layers)
         assertEquals(original, hockeyOverlaySelection(null, layers))
         assertTrue(hockeyOverlaySelection(null, emptyList()).isEmpty())

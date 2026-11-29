@@ -26,6 +26,8 @@ data class HockeyDiscoveryState(
     val leagues: List<HockeyChoice> = emptyList(),
     val seasons: List<HockeyChoice> = emptyList(),
     val divisions: List<HockeyChoice> = emptyList(),
+    val divisionGameCounts: Map<String, Int> = emptyMap(),
+    val divisionGameCountFailures: Set<String> = emptySet(),
     val games: List<HockeyScheduleGame> = emptyList(),
     val prepared: HockeyPreparedGame? = null,
     val activeGame: HockeyGame? = null,
@@ -214,7 +216,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 credentialsStore.save(value)
                 credentials = value
                 _savedCredentials.value = value
-                _state.update { it.copy(credentialsReady = true, loading = false, status = "Credentials saved.") }
+                _state.update { it.copy(credentialsReady = true, loading = false, status = null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -238,9 +240,39 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     fun openDivisions(season: HockeyChoice, refresh: Boolean = false) {
         val league = _state.value.league ?: return
         load(2) { credentials ->
-            discovery.divisions(credentials, league.id, season.id, refresh).also { result ->
-                _state.update { it.copy(season = season, divisions = result.value, division = null) }
+            val result = discovery.divisions(credentials, league.id, season.id, refresh)
+            val counts = mutableMapOf<String, Int>()
+            val failures = mutableSetOf<String>()
+            val warnings = mutableListOf<String>()
+            for (division in result.value) {
+                try {
+                    val schedule = discovery.schedule(credentials, division.id, refresh)
+                    counts[division.id] = schedule.value.size
+                    schedule.warning?.let { warnings += "${division.name}: $it" }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    failures += division.id
+                }
             }
+            _state.update {
+                it.copy(
+                    season = season,
+                    divisions = result.value,
+                    division = null,
+                    divisionGameCounts = counts,
+                    divisionGameCountFailures = failures
+                )
+            }
+            val countWarning = buildList {
+                if (failures.isNotEmpty()) {
+                    val names = result.value.filter { it.id in failures }.joinToString { it.name }
+                    add("Could not load game counts for: $names.")
+                }
+                addAll(warnings)
+            }.joinToString(" ")
+            result.copy(warning = listOfNotNull(result.warning, countWarning.takeIf { it.isNotBlank() })
+                .joinToString(" ").ifBlank { null })
         }
     }
 

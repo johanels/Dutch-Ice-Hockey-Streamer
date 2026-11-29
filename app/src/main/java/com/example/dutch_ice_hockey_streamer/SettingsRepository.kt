@@ -82,6 +82,7 @@ data class OverlayItemConfig(
 
 const val OVERLAY_TYPE_URL = "URL"
 const val OVERLAY_TYPE_SOCIAL_STREAM_NINJA = "Social Stream Ninja"
+const val OVERLAY_TYPE_BUILT_IN = "Built-in Hockey Graphics"
 private const val DISABLED_OVERLAY_URL = "about:blank"
 
 // `server2` must stay valueless: the theme treats any value as the WebSocket URL to connect to,
@@ -105,8 +106,9 @@ fun OverlayItemConfig.resolvedUrl(): String? = when {
 }
 
 private fun defaultOverlayItems() = listOf(
-    OverlayItemConfig(OVERLAY_TYPE_URL, "", 1, true),
-    OverlayItemConfig(OVERLAY_TYPE_SOCIAL_STREAM_NINJA, "", 2, false)
+    OverlayItemConfig(OVERLAY_TYPE_URL, "", 1, false),
+    OverlayItemConfig(OVERLAY_TYPE_SOCIAL_STREAM_NINJA, "", 2, false),
+    OverlayItemConfig(OVERLAY_TYPE_BUILT_IN, "", 3, true)
 )
 
 data class AppSettings(
@@ -321,7 +323,11 @@ class SettingsRepository(private val context: Context) {
         } catch (e: Exception) {
             e.printStackTrace()
         }
-        val overlays = list.filter { it.type == OVERLAY_TYPE_URL || it.type == OVERLAY_TYPE_SOCIAL_STREAM_NINJA }
+        val overlays = list.filter {
+            it.type == OVERLAY_TYPE_URL ||
+                it.type == OVERLAY_TYPE_SOCIAL_STREAM_NINJA ||
+                it.type == OVERLAY_TYPE_BUILT_IN
+        }
             .distinctBy { it.type }.toMutableList()
         if (overlays.none { it.type == OVERLAY_TYPE_URL }) {
             overlays.add(OverlayItemConfig(OVERLAY_TYPE_URL, "", 1, false))
@@ -333,6 +339,16 @@ class SettingsRepository(private val context: Context) {
                     "",
                     (overlays.maxOfOrNull { it.level } ?: 0) + 1,
                     false
+                )
+            )
+        }
+        if (overlays.none { it.type == OVERLAY_TYPE_BUILT_IN }) {
+            overlays.add(
+                OverlayItemConfig(
+                    OVERLAY_TYPE_BUILT_IN,
+                    "",
+                    (overlays.maxOfOrNull { it.level } ?: 0) + 1,
+                    true
                 )
             )
         }

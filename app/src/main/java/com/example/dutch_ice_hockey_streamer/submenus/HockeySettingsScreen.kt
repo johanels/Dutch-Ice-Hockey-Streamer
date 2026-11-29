@@ -1,8 +1,12 @@
 package com.example.dutch_ice_hockey_streamer.submenus
 
+import android.graphics.BitmapFactory
+import android.util.Base64
 import android.content.res.Configuration
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -14,10 +18,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
@@ -37,7 +43,6 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
     var confirmEndGame by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf("") }
     var referer by remember { mutableStateOf("") }
-    var showApiKey by remember { mutableStateOf(false) }
     var broadcasterName by remember { mutableStateOf("") }
     var startMessage by remember { mutableStateOf("") }
     var standbyMessage by remember { mutableStateOf("While we wait for the game to continue") }
@@ -88,16 +93,15 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                 }
             }
             item(key = "credentials") {
-                Column {
+                HockeySectionCard(MaterialTheme.colorScheme.surfaceContainerLow) {
                     HockeyCredentialFields(
-                        apiKey, { apiKey = it }, referer, { referer = it }, showApiKey,
-                        { showApiKey = !showApiKey }, savedCredentials != null,
-                        state.credentialsReady, state.loading, viewModel::saveCredentials
+                        apiKey, { apiKey = it }, referer, { referer = it },
+                        state.loading, viewModel::saveCredentials
                     )
                 }
             }
             item(key = "branding") {
-                Column {
+                HockeySectionCard(MaterialTheme.colorScheme.surfaceContainer) {
                     Text("Broadcaster branding and messages", style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(
                         value = broadcasterName, onValueChange = { broadcasterName = it.take(60) },
@@ -133,6 +137,14 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                                 Text("Remove logo")
                             }
                         }
+                        rememberBroadcasterLogo(state.branding.broadcasterLogoDataUrl)?.let { logo ->
+                            Image(
+                                bitmap = logo,
+                                contentDescription = "Broadcaster logo",
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier.size(96.dp)
+                            )
+                        }
                     }
                     if (state.brandingLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     OutlinedButton(enabled = !state.loading && !state.brandingLoading, onClick = {
@@ -144,7 +156,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                 }
             }
             item(key = "browsing", span = { GridItemSpan(maxLineSpan) }) {
-                Column {
+                HockeySectionCard(MaterialTheme.colorScheme.surfaceContainerHigh) {
                     Text("Game browsing", style = MaterialTheme.typography.titleMedium)
                     Text("After preparing a game, use the preview controls to manage the clock, score, penalties, and internal graphics. Game data, rosters and available team/player images are cached for offline use.",
                         style = MaterialTheme.typography.bodySmall)
@@ -205,16 +217,23 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                         DiscoveryRow(choice.name, !state.loading) { viewModel.openDivisions(choice) }
                     }
                     2 -> items(state.divisions) { choice ->
-                        DiscoveryRow(choice.name, !state.loading) { viewModel.openSchedule(choice) }
+                        val count = state.divisionGameCounts[choice.id]
+                        val label = when {
+                            count != null -> "${choice.name} · $count ${if (count == 1) "game" else "games"}"
+                            choice.id in state.divisionGameCountFailures -> "${choice.name} · Game count unavailable"
+                            else -> "${choice.name} · Counting games..."
+                        }
+                        DiscoveryRow(label, !state.loading) { viewModel.openSchedule(choice) }
                     }
                     3 -> items(state.games) { game ->
-                        Card(modifier = Modifier.fillMaxWidth().clickable(enabled = !state.loading) {
-                            viewModel.prepareGame(game)
-                        }) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text("${game.homeName} — ${game.awayName}")
-                                Text(gameScheduleDescription(game), style = MaterialTheme.typography.bodySmall)
+                        HockeySectionCard(
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth().clickable(enabled = !state.loading) {
+                                viewModel.prepareGame(game)
                             }
+                        ) {
+                            Text("${game.homeName} — ${game.awayName}")
+                            Text(gameScheduleDescription(game), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     else -> item(key = "prepared", span = { GridItemSpan(maxLineSpan) }) {
@@ -269,15 +288,13 @@ internal fun ActiveHockeyGameCard(
     onView: () -> Unit,
     onEnd: () -> Unit
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(12.dp)) {
-            Text("Active game", style = MaterialTheme.typography.titleMedium)
-            game?.let { Text("${it.homeName} — ${it.awayName}") }
-            Text("End this game before selecting another.", style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(enabled = !loading, onClick = onView) { Text("View game") }
-                OutlinedButton(enabled = !loading, onClick = onEnd) { Text("End game") }
-            }
+    HockeySectionCard(MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Text("Active game", style = MaterialTheme.typography.titleMedium)
+        game?.let { Text("${it.homeName} — ${it.awayName}") }
+        Text("End this game before selecting another.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !loading, onClick = onView) { Text("View game") }
+            OutlinedButton(enabled = !loading, onClick = onEnd) { Text("End game") }
         }
     }
 }
@@ -299,39 +316,63 @@ internal fun HockeyCredentialFields(
     onApiKeyChange: (String) -> Unit,
     referer: String,
     onRefererChange: (String) -> Unit,
-    showApiKey: Boolean,
-    onToggleApiKey: () -> Unit,
-    hasSavedCredentials: Boolean,
-    credentialsReady: Boolean,
     loading: Boolean,
     onSave: (String, String) -> Unit
 ) {
     Text("HockeyData credentials", style = MaterialTheme.typography.titleMedium)
-    Text("The key is encrypted on this device. A device owner may still be able to extract it.",
-        style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(
         value = apiKey, onValueChange = onApiKeyChange, label = { Text("API key") },
-        visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
-        trailingIcon = {
-            TextButton(onClick = onToggleApiKey) { Text(if (showApiKey) "Hide" else "Show") }
-        },
         enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth()
     )
     OutlinedTextField(
         value = referer, onValueChange = onRefererChange, label = { Text("Reference site") },
         enabled = !loading, singleLine = true, modifier = Modifier.fillMaxWidth()
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(enabled = !loading, onClick = { onSave(apiKey, referer) }) { Text("Save credentials") }
-        Text(if (credentialsReady) "Credentials saved" else if (hasSavedCredentials) "Credentials rejected" else "Not configured",
-            modifier = Modifier.padding(top = 12.dp))
-    }
+    Button(enabled = !loading, onClick = { onSave(apiKey, referer) }) { Text("Save credentials") }
 }
 
 @Composable
 private fun DiscoveryRow(name: String, enabled: Boolean, onClick: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)) {
-        Text(name, Modifier.padding(12.dp))
+    HockeySectionCard(
+        MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)
+    ) {
+        Text(name)
+    }
+}
+
+@Composable
+private fun HockeySectionCard(
+    containerColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun rememberBroadcasterLogo(dataUrl: String) = remember(dataUrl) {
+    val encoded = dataUrl.substringAfter("base64,", missingDelimiterValue = "")
+    if (encoded.isBlank()) {
+        null
+    } else {
+        try {
+            val bytes = Base64.decode(encoded, Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+        } catch (_: IllegalArgumentException) {
+            null
+        }
     }
 }
 

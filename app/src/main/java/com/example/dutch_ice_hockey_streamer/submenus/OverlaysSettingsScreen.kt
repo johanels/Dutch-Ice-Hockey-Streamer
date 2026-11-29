@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.example.dutch_ice_hockey_streamer.OVERLAY_TYPE_SOCIAL_STREAM_NINJA
 import com.example.dutch_ice_hockey_streamer.OVERLAY_TYPE_URL
+import com.example.dutch_ice_hockey_streamer.OVERLAY_TYPE_BUILT_IN
 import com.example.dutch_ice_hockey_streamer.StreamingViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,7 +60,7 @@ fun OverlaysSettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Overlays & Layering") },
+                title = { Text("Overlays") },
                 navigationIcon = {
                     IconButton(onClick = {
                         saveChanges()
@@ -116,7 +117,11 @@ fun OverlaysSettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Overlay: ${if (item.type == OVERLAY_TYPE_URL) "External URL" else item.type}",
+                                text = "Overlay: ${when (item.type) {
+                                    OVERLAY_TYPE_URL -> "External URL"
+                                    OVERLAY_TYPE_BUILT_IN -> "Built-in Hockey Graphics"
+                                    else -> item.type
+                                }}",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -161,8 +166,14 @@ fun OverlaysSettingsScreen(
                                     }
                                     saveChanges()
                                 },
-                                label = { Text("Session") },
-                                supportingText = { Text("Enter only the Social Stream Ninja session value.") },
+                                label = { Text("Social ID") },
+                                supportingText = {
+                                    Text(
+                                        "Only enter the Social Stream Ninja Session ID into the box which you can " +
+                                            "find in the BackGround Service Dashboard running on another device. " +
+                                            "For details please visit the https://socialstream.ninja/ pages for details."
+                                    )
+                                },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth()
                             )

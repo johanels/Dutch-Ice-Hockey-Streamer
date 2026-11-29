@@ -28,10 +28,17 @@ class SettingsRepositoryTest {
         assertEquals(true, settings.splitStream)
         assertEquals(30, settings.sectionDurationMinutes)
         assertEquals("about:blank", settings.overlayUrl)
-        assertEquals(listOf(OVERLAY_TYPE_URL, OVERLAY_TYPE_SOCIAL_STREAM_NINJA), settings.overlayItems.map { it.type })
-        assertEquals(listOf("", ""), settings.overlayItems.map { it.content })
+        assertEquals(
+            listOf(OVERLAY_TYPE_URL, OVERLAY_TYPE_SOCIAL_STREAM_NINJA, OVERLAY_TYPE_BUILT_IN),
+            settings.overlayItems.map { it.type }
+        )
+        assertEquals(listOf("", "", ""), settings.overlayItems.map { it.content })
+        assertFalse(settings.overlayItems.first { it.type == OVERLAY_TYPE_URL }.enabled)
+        assertFalse(settings.overlayItems.first { it.type == OVERLAY_TYPE_SOCIAL_STREAM_NINJA }.enabled)
+        assertTrue(settings.overlayItems.first { it.type == OVERLAY_TYPE_BUILT_IN }.enabled)
         assertNull(settings.overlayItems[0].resolvedUrl())
         assertNull(settings.overlayItems[1].resolvedUrl())
+        assertNull(settings.overlayItems[2].resolvedUrl())
     }
 
     @Test
