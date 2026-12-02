@@ -1,6 +1,9 @@
 package com.example.dutch_ice_hockey_streamer
 
 import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -38,15 +41,18 @@ import com.example.dutch_ice_hockey_streamer.onboarding.*
 class MainActivity : ComponentActivity() {
     private val viewModel: StreamingViewModel by viewModels()
     private val setupModel: SetupViewModel by viewModels()
+    private var capturePermissions by mutableStateOf(CapturePermissions())
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { grants ->
         AppLog.i("Permissions", "Permission results=$grants")
+        refreshCapturePermissions()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        refreshCapturePermissions()
         // Establish upgrade/new-install state before the streaming owner initializes settings.
         val setup = setupModel
         AppLog.i("Activity", "MainActivity created restored=${savedInstanceState != null}")
@@ -63,6 +69,7 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     var currentScreen by rememberSaveable { mutableStateOf("loading") }
+                    var permissionsRequested by rememberSaveable { mutableStateOf(false) }
                     val setupState by setup.state.collectAsState()
                     val authorizeYouTube = rememberYouTubeAuthorization(setup)
                     LaunchedEffect(setupState.loaded) {
@@ -111,9 +118,9 @@ class MainActivity : ComponentActivity() {
                         } else {
                             ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
                         }
-                        if (currentScreen == "preview" && !hasRequiredPermissions()) {
-                            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA,
-                                Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_MEDIA_AUDIO))
+                        if (currentScreen == "preview" && !capturePermissions.granted && !permissionsRequested) {
+                            permissionsRequested = true
+                            requestCapturePermissions()
                         }
                     }
 
@@ -123,31 +130,40 @@ class MainActivity : ComponentActivity() {
                             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
                         }
                         when (currentScreen) {
-                            "preview", "youtubeBroadcast" -> Box {
-                                MainPreviewScreen(
-                                    viewModel = viewModel,
-                                    onNavigateSettings = { currentScreen = "settings" },
-                                    onToggleStreaming = {
-                                        if (setup.state.value.progress.useYouTube &&
-                                            !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
-                                            setup.clearBroadcast()
-                                            currentScreen = "youtubeBroadcast"
-                                        } else viewModel.toggleStreaming()
-                                    }
-                                )
-                                if (currentScreen == "youtubeBroadcast") {
-                                    androidx.compose.ui.window.Dialog(
-                                        onDismissRequest = { setup.clearBroadcast(); currentScreen = "preview" },
-                                        properties = androidx.compose.ui.window.DialogProperties(
-                                            usePlatformDefaultWidth = false, dismissOnClickOutside = false)
-                                    ) {
-                                        Surface(Modifier.fillMaxSize()) {
-                                            YouTubeBroadcastScreen(setup, authorizeYouTube,
-                                                onBack = { setup.clearBroadcast(); currentScreen = "preview" },
-                                                onStart = { destination ->
-                                                    currentScreen = "preview"
-                                                    viewModel.startYouTubeStream(destination)
-                                                })
+                            "preview", "youtubeBroadcast" -> PreviewPermissionGate(
+                                permissions = capturePermissions,
+                                onRequest = ::requestCapturePermissions,
+                                onOpenSettings = {
+                                    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", packageName, null)))
+                                }
+                            ) {
+                                Box {
+                                    MainPreviewScreen(
+                                        viewModel = viewModel,
+                                        onNavigateSettings = { currentScreen = "settings" },
+                                        onToggleStreaming = {
+                                            if (setup.state.value.progress.useYouTube &&
+                                                !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
+                                                setup.clearBroadcast()
+                                                currentScreen = "youtubeBroadcast"
+                                            } else viewModel.toggleStreaming()
+                                        }
+                                    )
+                                    if (currentScreen == "youtubeBroadcast") {
+                                        androidx.compose.ui.window.Dialog(
+                                            onDismissRequest = { setup.clearBroadcast(); currentScreen = "preview" },
+                                            properties = androidx.compose.ui.window.DialogProperties(
+                                                usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+                                        ) {
+                                            Surface(Modifier.fillMaxSize()) {
+                                                YouTubeBroadcastScreen(setup, authorizeYouTube,
+                                                    onBack = { setup.clearBroadcast(); currentScreen = "preview" },
+                                                    onStart = { destination ->
+                                                        currentScreen = "preview"
+                                                        viewModel.startYouTubeStream(destination)
+                                                    })
+                                            }
                                         }
                                     }
                                 }
@@ -225,6 +241,11 @@ class MainActivity : ComponentActivity() {
         AppLog.i("Activity", "MainActivity started")
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshCapturePermissions()
+    }
+
     override fun onStop() {
         AppLog.i("Activity", "MainActivity stopped")
         super.onStop()
@@ -239,16 +260,19 @@ class MainActivity : ComponentActivity() {
         const val BACK_PRESS_CONFIRMATION_WINDOW_MS = 2_000L
     }
 
-    private fun hasRequiredPermissions(): Boolean {
-        val cameraGranted = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.CAMERA
-        ) == PackageManager.PERMISSION_GRANTED
-        val audioGranted = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        val musicGranted = ContextCompat.checkSelfPermission(
-            this, Manifest.permission.READ_MEDIA_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        return cameraGranted && audioGranted && musicGranted
+    private fun refreshCapturePermissions() {
+        capturePermissions = CapturePermissions(
+            ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
+            ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+
+    private fun requestCapturePermissions() {
+        val missing = listOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO,
+            Manifest.permission.READ_MEDIA_AUDIO).filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) refreshCapturePermissions()
+        else permissionLauncher.launch(missing.toTypedArray())
     }
 }

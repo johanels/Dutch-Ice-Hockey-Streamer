@@ -46,6 +46,12 @@ This requires Android Studio or the Android SDK, with a compatible JDK and an An
 4. With YouTube selected, **Start stream** opens a broadcast picker. Reconnect/confirm your channel, then load an upcoming broadcast or create one. New broadcasts default to **Unlisted** (anyone with the link can watch), require an audience choice, and use auto-start/auto-stop. Use **Private** for confidential tests.
 5. Select a broadcast and review its channel, title, and visibility before confirming video transmission. Auto-start broadcasts may go live immediately when video arrives. Existing broadcasts with auto-start disabled must be started in YouTube Studio. Stopping transmission does not guarantee that an existing broadcast has ended; confirm in Studio.
 
+The preview waits for camera and microphone permission before initializing capture.
+If access is denied, use **Allow camera and microphone**, or **Open App settings**
+if Android no longer offers the prompt. Approval opens the preview immediately;
+returning from Android Settings refreshes permission state without restarting the app.
+Music-library permission is optional and does not block the camera preview.
+
 HockeyData setup validates an authorized API key, then saves a preferred league, season, and division after checking schedule access with the reference site. Use **Settings → HockeyData API → Preferred** to browse its games later. Unavailable competitions must be selected again. Branding includes broadcaster name, optional logo, start/standby/end messages, and scoreboard text. You can use the app without either integration.
 
 ### YouTube developer setup and privacy

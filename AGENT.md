@@ -146,6 +146,12 @@ values, and expose rerun plus YouTube destination controls in Settings. Camera a
 microphone permission requests wait until preview entry. Never start a broadcast
 from account linking, onboarding completion, restoration, or a retry.
 
+`MainActivity` observes camera/microphone permissions from the activity result and
+on resume. `PreviewPermissionGate` withholds the entire capture UI until both are
+granted, so neither CameraX binding nor microphone monitoring starts early. Granting
+access composes preview immediately; denial displays retry and App settings actions.
+Music-library permission remains optional and does not participate in this gate.
+
 YouTube uses Google's Android `AuthorizationClient` and explicit authorized-channel
 confirmation. Reauthorize for broadcast selection; do not persist tokens or fetched
 ingestion keys, log authorization results, or embed OAuth JSON/client secrets.
