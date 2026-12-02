@@ -12,7 +12,8 @@ data class SetupProgress(
     val completed: Boolean = false,
     val channelId: String = "",
     val channelName: String = "",
-    val useYouTube: Boolean = false
+    val useYouTube: Boolean = false,
+    val madeForKids: Boolean = false
 ) {
     init {
         require(step in 0..3)
@@ -22,12 +23,14 @@ data class SetupProgress(
     fun toJson(): JSONObject = JSONObject()
         .put("version", 1).put("step", step).put("completed", completed)
         .put("channelId", channelId).put("channelName", channelName).put("useYouTube", useYouTube)
+        .put("madeForKids", madeForKids)
 
     companion object {
         fun fromJson(json: JSONObject): SetupProgress {
             require(json.getInt("version") == 1) { "Unsupported setup version" }
             return SetupProgress(json.getInt("step"), json.getBoolean("completed"),
-                json.getString("channelId"), json.getString("channelName"), json.getBoolean("useYouTube"))
+                json.getString("channelId"), json.getString("channelName"), json.getBoolean("useYouTube"),
+                if (json.has("madeForKids")) json.getBoolean("madeForKids") else false)
         }
     }
 }

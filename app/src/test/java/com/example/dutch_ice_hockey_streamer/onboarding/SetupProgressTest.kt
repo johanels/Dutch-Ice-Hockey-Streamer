@@ -8,8 +8,14 @@ class SetupProgressTest {
     @Test fun progressRoundTripsWithoutCredentials() {
         val progress = SetupProgress(2, false, "channel", "Test channel", true)
         assertEquals(progress, SetupProgress.fromJson(progress.toJson()))
-        assertEquals(setOf("version", "step", "completed", "channelId", "channelName", "useYouTube"),
+        assertEquals(setOf("version", "step", "completed", "channelId", "channelName", "useYouTube", "madeForKids"),
             progress.toJson().keys().asSequence().toSet())
+    }
+
+    @Test fun legacyProgressDefaultsAudienceToNotMadeForKids() {
+        val old = JSONObject("""{"version":1,"step":0,"completed":false,"channelId":"","channelName":"","useYouTube":false}""")
+        assertFalse(SetupProgress.fromJson(old).madeForKids)
+        assertTrue(SetupProgress.fromJson(SetupProgress(madeForKids = true).toJson()).madeForKids)
     }
 
     @Test fun defaultsAreSkippableAndDoNotEnableYouTube() {

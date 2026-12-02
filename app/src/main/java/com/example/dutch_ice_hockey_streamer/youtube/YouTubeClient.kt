@@ -23,7 +23,8 @@ data class YouTubeBroadcast(
     val privacy: String,
     val streamId: String,
     val autoStart: Boolean?,
-    val monitorEnabled: Boolean? = null
+    val monitorEnabled: Boolean? = null,
+    val scheduledStartTime: String = ""
 )
 
 fun YouTubeBroadcast.requireLocalPreview() {
@@ -206,7 +207,8 @@ class YouTubeClient(
                 ?.getBoolean("enableAutoStart"),
             json.getJSONObject("contentDetails").optJSONObject("monitorStream")
                 ?.takeIf { it.has("enableMonitorStream") }
-                ?.getBoolean("enableMonitorStream"))
+                ?.getBoolean("enableMonitorStream"),
+            json.getJSONObject("snippet").optString("scheduledStartTime"))
 
         fun errorMessage(status: Int, body: String): String {
             val reason = try {

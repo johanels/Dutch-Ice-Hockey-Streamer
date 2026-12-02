@@ -11,6 +11,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -21,6 +24,11 @@ import com.example.dutch_ice_hockey_streamer.youtube.YOUTUBE_SCOPE
 import com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination
 import com.example.dutch_ice_hockey_streamer.youtube.HockeyBroadcastDetails
 import com.example.dutch_ice_hockey_streamer.youtube.youtubeText
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.FormatStyle
 
 @Composable
 fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
@@ -54,6 +62,27 @@ fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
             else model.authorized(result.accessToken)
         }.addOnFailureListener { error ->
             model.authorizationFailed(statusCode = (error as? ApiException)?.statusCode)
+        }
+    }
+}
+
+@Composable
+fun rememberSilentYouTubeAuthorization(model: SetupViewModel): () -> Unit {
+    val context = LocalContext.current
+    val client = remember(context) { Identity.getAuthorizationClient(context) }
+    return {
+        if (!model.state.value.busy) {
+            model.authorizationStarted()
+            val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(YOUTUBE_SCOPE))).build()
+            client.authorize(request).addOnSuccessListener { result ->
+                if (result.hasResolution() || YOUTUBE_SCOPE !in result.grantedScopes || result.accessToken.isNullOrBlank()) {
+                    model.silentAuthorizationNeedsSettings()
+                } else {
+                    model.authorized(result.accessToken, loadScheduled = true)
+                }
+            }.addOnFailureListener {
+                model.silentAuthorizationNeedsSettings()
+            }
         }
     }
 }
@@ -93,9 +122,32 @@ fun YouTubeAccountFields(model: SetupViewModel, authorize: () -> Unit, compact: 
 }
 
 @Composable
+fun YouTubeAudienceSettings(model: SetupViewModel) {
+    val state by model.state.collectAsState()
+    Text("Audience for new broadcasts", style = MaterialTheme.typography.titleMedium)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(selected = !state.progress.madeForKids, enabled = !state.busy,
+            onClick = { model.setMadeForKids(false) }, label = { Text("Not made for kids") })
+        FilterChip(selected = state.progress.madeForKids, enabled = !state.busy,
+            onClick = { model.setMadeForKids(true) }, label = { Text("Made for kids") })
+    }
+}
+
+private fun scheduledTime(value: String): String {
+    if (value.isBlank()) return value
+    return try {
+        DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+            .withZone(ZoneId.systemDefault()).format(Instant.parse(value))
+    } catch (_: DateTimeParseException) {
+        value
+    }
+}
+
+@Composable
 fun YouTubeBroadcastScreen(
     model: SetupViewModel,
-    authorize: () -> Unit,
+    refreshAuthorization: () -> Unit,
+    onSettings: () -> Unit,
     onBack: () -> Unit,
     onStart: (YouTubeDestination) -> Unit,
     gameDetails: HockeyBroadcastDetails? = null
@@ -104,64 +156,65 @@ fun YouTubeBroadcastScreen(
     var title by rememberSaveable(gameDetails?.gameId) { mutableStateOf(gameDetails?.title.orEmpty()) }
     var description by rememberSaveable(gameDetails?.gameId) { mutableStateOf(gameDetails?.description.orEmpty()) }
     var privacy by rememberSaveable { mutableStateOf("unlisted") }
-    var kids by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var createConfirmed by rememberSaveable(gameDetails?.gameId) { mutableStateOf(false) }
+    var reviewCreation by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { refreshAuthorization() }
+    LaunchedEffect(state.destination, state.busy) {
+        val destination = state.destination
+        if (destination != null && !state.busy) {
+            model.activateBroadcast()
+            onStart(destination)
+        }
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
         .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("YouTube broadcast", style = MaterialTheme.typography.headlineSmall)
-        OutlinedButton(enabled = !state.busy, onClick = onBack) { Text("Back to preview") }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            OutlinedButton(onClick = onSettings, enabled = !state.busy) { Text("YouTube Settings") }
+            TextButton(onClick = onBack, enabled = !state.busy,
+                modifier = Modifier.semantics { contentDescription = "Close" }) { Text("X") }
+        }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        YouTubeAccountFields(model, authorize, compact = true)
-        HorizontalDivider()
-        Button(enabled = !state.busy && state.authorized, onClick = model::loadBroadcasts) {
-            Text("Load / refresh upcoming broadcasts")
+        Text("Channel: ${state.progress.channelName}")
+        if (state.broadcasts.isNotEmpty()) {
+            Text("Scheduled broadcasts", style = MaterialTheme.typography.titleMedium)
+            state.broadcasts.forEach { broadcast ->
+                OutlinedCard(onClick = { model.prepareBroadcast(broadcast) },
+                    enabled = !state.busy && state.authorized, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(broadcast.title, style = MaterialTheme.typography.titleSmall)
+                        Text(listOf(scheduledTime(broadcast.scheduledStartTime), broadcast.privacy)
+                            .filter { it.isNotBlank() }.joinToString(" · "))
+                    }
+                }
+            }
         }
-        Text("Create a broadcast", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(value = title, onValueChange = { title = it.youtubeText(100); createConfirmed = false },
+        OutlinedTextField(value = title, onValueChange = { title = it.youtubeText(100) },
             label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = description,
-            onValueChange = { description = it.youtubeText(5000); createConfirmed = false },
+            onValueChange = { description = it.youtubeText(5000) },
             label = { Text("Description") }, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("private", "unlisted", "public").forEach { value ->
-                FilterChip(selected = privacy == value, onClick = { privacy = value; createConfirmed = false },
+                FilterChip(selected = privacy == value, onClick = { privacy = value },
                     label = { Text(value.replaceFirstChar(Char::uppercaseChar)) })
             }
         }
-        Text("Unlisted is not private: anyone with the link can watch.")
-        Text("Audience (required by YouTube)")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(selected = kids == true, onClick = { kids = true; createConfirmed = false },
-                label = { Text("Made for kids") })
-            FilterChip(selected = kids == false, onClick = { kids = false; createConfirmed = false },
-                label = { Text("Not made for kids") })
+        if (state.creationNeedsReview) {
+            Text("Check YouTube Studio for a previously created broadcast before creating another.")
+            TextButton(enabled = !state.busy, onClick = { reviewCreation = true }) { Text("Create another broadcast") }
         }
-        Row {
-            Checkbox(checked = createConfirmed, onCheckedChange = { createConfirmed = it })
-            Text("Create on ${state.progress.channelName} (no video sent yet).",
-                modifier = Modifier.weight(1f).padding(top = 12.dp))
+        Button(enabled = !state.busy && state.authorized && title.isNotBlank() && !state.creationNeedsReview,
+            onClick = { model.createAndPrepareBroadcast(title, privacy, description) }) {
+            Text("Create and start streaming")
         }
-        Button(enabled = !state.busy && state.authorized && title.isNotBlank() && kids != null && createConfirmed,
-            onClick = { model.createBroadcast(title, privacy, kids == true, description); createConfirmed = false }) {
-            Text("Create broadcast")
-        }
-        state.broadcasts.forEach { broadcast ->
-            OutlinedButton(enabled = !state.busy, onClick = { model.prepareBroadcast(broadcast) }) {
-                Text("${broadcast.title} (${broadcast.privacy}) — select")
-            }
-        }
-        Text("If creation or binding fails, check YouTube Studio before retrying.")
     }
-    val destination = state.destination
-    val broadcast = state.broadcast
-    if (destination != null && broadcast != null) {
-        AlertDialog(onDismissRequest = model::clearBroadcast,
-            title = { Text("Send video to YouTube?") },
-            text = { Text("Channel: ${state.progress.channelName}\nBroadcast: ${broadcast.title}\nVisibility: ${broadcast.privacy}\n\n" +
-                "Auto-start is disabled. Sending video does not start the broadcast. Use Go live from the preview when ready.") },
-            confirmButton = { Button(onClick = { model.activateBroadcast(); onStart(destination) }) { Text("Confirm and send video") } },
-            dismissButton = { TextButton(onClick = model::clearBroadcast) { Text("Cancel") } })
+    if (reviewCreation) {
+        AlertDialog(onDismissRequest = { reviewCreation = false },
+            title = { Text("Create another broadcast?") },
+            text = { Text("Check YouTube Studio first. A previous request may have created a broadcast.") },
+            confirmButton = { TextButton(onClick = { model.acknowledgeCreationReview(); reviewCreation = false }) { Text("Continue") } },
+            dismissButton = { TextButton(onClick = { reviewCreation = false }) { Text("Cancel") } })
     }
 }

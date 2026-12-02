@@ -34,6 +34,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import okhttp3.*
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -203,6 +204,128 @@ class SetupDeviceTest {
         assertFalse(File(context.noBackupFilesDir, "onboarding.json").readText().contains("fake-stream-key"))
     }
 
+    @Test fun silentRefreshChecksSavedChannelBeforeLoadingBroadcasts() = runBlocking {
+        var channelId = "channel"
+        var scans = 0
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val body = when (chain.request().url.pathSegments.last()) {
+                "channels" -> """{"items":[{"id":"$channelId","snippet":{"title":"Sample"}}]}"""
+                "liveBroadcasts" -> { scans++; """{"items":[]}""" }
+                else -> error("Unexpected YouTube request")
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
+        withTimeout(5_000) { model.state.first { it.progress.useYouTube && !it.busy } }
+        compose.runOnUiThread { model.authorizationStarted(); model.authorized("fake-token", loadScheduled = true) }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        assertEquals(1, scans)
+        channelId = "different"
+        compose.runOnUiThread { model.authorizationStarted(); model.authorized("fake-token", loadScheduled = true) }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertFalse(model.state.value.authorized)
+        assertEquals(1, scans)
+        assertTrue(model.state.value.error.orEmpty().contains("YouTube Settings"))
+    }
+
+    @Test fun creationPreparesWithoutGoingLiveAndFailedBindingDoesNotCreateTwice() = runBlocking {
+        val requests = mutableListOf<Request>()
+        var bindingAttempts = 0
+        val broadcast = """{"id":"broadcast","snippet":{"title":"Test","scheduledStartTime":"2026-12-02T18:30:00Z"},
+            "status":{"privacyStatus":"private"},"contentDetails":{"enableAutoStart":false,"monitorStream":{"enableMonitorStream":false}}}"""
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            var code = 200
+            val body = when (request.url.pathSegments.last()) {
+                "channels" -> """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+                "liveBroadcasts" -> if (request.method == "POST") broadcast else """{"items":[$broadcast]}"""
+                "bind" -> { if (bindingAttempts++ == 0) code = 500; """{"id":"broadcast"}""" }
+                "liveStreams" -> if (request.method == "POST") """{"id":"stream"}"""
+                    else """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-key"}}}]}"""
+                else -> error("Unexpected YouTube request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Test")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
+        withTimeout(5_000) { model.state.first { it.progress.useYouTube && !it.busy } }
+        compose.runOnUiThread { model.setMadeForKids(true) }
+        withTimeout(5_000) { model.state.first { it.progress.madeForKids && !it.busy } }
+        compose.runOnUiThread { model.createAndPrepareBroadcast("Test", "private", "Details") }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertTrue(model.state.value.creationNeedsReview)
+        val create = requests.single { it.url.pathSegments.last() == "liveBroadcasts" && it.method == "POST" }
+        val body = org.json.JSONObject(Buffer().also { create.body!!.writeTo(it) }.readUtf8())
+        assertTrue(body.getJSONObject("status").getBoolean("selfDeclaredMadeForKids"))
+        assertFalse(body.getJSONObject("contentDetails").getBoolean("enableAutoStart"))
+        compose.runOnUiThread { model.createAndPrepareBroadcast("Test", "private", "Details") }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        compose.runOnUiThread { model.prepareBroadcast(model.state.value.broadcasts.single()) }
+        withTimeout(5_000) { model.state.first { it.destination != null && !it.busy } }
+        assertEquals(1, requests.count { it.url.pathSegments.last() == "liveBroadcasts" && it.method == "POST" })
+        assertEquals(1, requests.count { it.url.pathSegments.last() == "liveStreams" && it.method == "POST" })
+        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+    }
+
+    @Test fun modalScansAndSelectingScheduledCardStartsPreviewOnly() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val broadcast = """{"id":"broadcast","snippet":{"title":"Scheduled hockey","scheduledStartTime":"2026-12-02T18:30:00Z"},
+            "status":{"privacyStatus":"private"},"contentDetails":{"boundStreamId":"stream","enableAutoStart":false,"monitorStream":{"enableMonitorStream":false}}}"""
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val body = when (request.url.pathSegments.last()) {
+                "channels" -> """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+                "liveBroadcasts" -> """{"items":[$broadcast]}"""
+                "liveStreams" -> """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-key"}}}]}"""
+                else -> error("Unexpected YouTube request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
+        withTimeout(5_000) { model.state.first { it.progress.useYouTube && !it.busy } }
+        var refreshes = 0
+        var starts = 0
+        compose.setContent {
+            MaterialTheme {
+                Surface {
+                    YouTubeBroadcastScreen(model,
+                        refreshAuthorization = {
+                            refreshes++
+                            model.authorizationStarted()
+                            model.authorized("fake-token", loadScheduled = true)
+                        },
+                        onSettings = {}, onBack = {}, onStart = { starts++ },
+                        gameDetails = HockeyBroadcastDetails("game", "Home vs Away", "Game details"))
+                }
+            }
+        }
+        withTimeout(5_000) { model.state.first { it.broadcasts.isNotEmpty() && !it.busy } }
+        compose.waitForIdle()
+        assertEquals(1, refreshes)
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        File(instrumentation.targetContext.cacheDir, "broadcast-scheduled-card.png").outputStream().use {
+            assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        compose.onNodeWithText("Scheduled hockey").performClick()
+        compose.waitUntil(5_000) { starts == 1 }
+        assertNotNull(model.state.value.activeBroadcast)
+        assertFalse(model.state.value.liveRequested)
+        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+    }
+
     @Test fun goLiveWaitsForExplicitActionAndRecording() = runBlocking {
         val requests = mutableListOf<Request>()
         val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private"},
@@ -278,11 +401,11 @@ class SetupDeviceTest {
         compose.setContent {
             MaterialTheme {
                 Surface {
-                    YouTubeBroadcastScreen(model, authorize = {}, onBack = {}, onStart = {})
+                    YouTubeBroadcastScreen(model, refreshAuthorization = {}, onSettings = {}, onBack = {}, onStart = {})
                 }
             }
         }
-        val heading = compose.onNodeWithText("YouTube broadcast").fetchSemanticsNode().boundsInRoot
+        val heading = compose.onNodeWithText("YouTube Settings").fetchSemanticsNode().boundsInRoot
         var topInset = 0
         compose.runOnUiThread {
             topInset = androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
@@ -298,8 +421,8 @@ class SetupDeviceTest {
             }
             visible
         }
-        compose.onNodeWithText("Create broadcast").performScrollTo()
-        val button = compose.onNodeWithText("Create broadcast").fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithText("Create and start streaming").performScrollTo()
+        val button = compose.onNodeWithText("Create and start streaming").fetchSemanticsNode().boundsInRoot
         val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
         var imeInset = 0
         compose.runOnUiThread {
@@ -318,7 +441,7 @@ class SetupDeviceTest {
         restoration.setContent {
             MaterialTheme {
                 Surface {
-                    YouTubeBroadcastScreen(model, authorize = {}, onBack = {}, onStart = {}, gameDetails = details.value)
+                    YouTubeBroadcastScreen(model, refreshAuthorization = {}, onSettings = {}, onBack = {}, onStart = {}, gameDetails = details.value)
                 }
             }
         }

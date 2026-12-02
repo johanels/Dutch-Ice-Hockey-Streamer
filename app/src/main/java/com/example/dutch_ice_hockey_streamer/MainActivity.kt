@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
                     var confirmLocalStop by remember { mutableStateOf(false) }
                     var confirmFinishDisconnected by remember { mutableStateOf(false) }
                     val authorizeYouTube = rememberYouTubeAuthorization(setup)
+                    val refreshYouTube = rememberSilentYouTubeAuthorization(setup)
                     LaunchedEffect(setupState.loaded) {
                         if (setupState.loaded && currentScreen == "loading") {
                             currentScreen = if (setupState.progress.completed) "preview" else "onboarding"
@@ -105,9 +106,12 @@ class MainActivity : ComponentActivity() {
                                 lastBackPress = 0L
                             }
                             "youtubeBroadcast" -> {
-                                setup.clearBroadcast()
-                                currentScreen = "preview"
+                                if (!setupState.busy) {
+                                    setup.clearBroadcast()
+                                    currentScreen = "preview"
+                                }
                             }
+                            "youtubeForStream" -> if (!setupState.busy) currentScreen = "youtubeBroadcast"
                             "selectStreamGame" -> currentScreen = "preview"
                             "hockeyForStream" -> currentScreen = "selectStreamGame"
                             "preview" -> {
@@ -287,7 +291,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                     if (currentScreen == "youtubeBroadcast") {
                                         androidx.compose.ui.window.Dialog(
-                                            onDismissRequest = { setup.clearBroadcast(); currentScreen = "preview" },
+                                            onDismissRequest = {
+                                                if (!setupState.busy) { setup.clearBroadcast(); currentScreen = "preview" }
+                                            },
                                             properties = androidx.compose.ui.window.DialogProperties(
                                                 usePlatformDefaultWidth = false, dismissOnClickOutside = false)
                                         ) {
@@ -296,7 +302,8 @@ class MainActivity : ComponentActivity() {
                                                 val hockey: HockeyDiscoveryViewModel =
                                                     androidx.lifecycle.viewmodel.compose.viewModel()
                                                 val hockeyState by hockey.state.collectAsState()
-                                                YouTubeBroadcastScreen(setup, authorizeYouTube,
+                                                YouTubeBroadcastScreen(setup, refreshYouTube,
+                                                    onSettings = { setup.clearBroadcast(); currentScreen = "youtubeForStream" },
                                                     onBack = { setup.clearBroadcast(); currentScreen = "preview" },
                                                     onStart = { destination ->
                                                         currentScreen = "preview"
@@ -321,14 +328,18 @@ class MainActivity : ComponentActivity() {
                                 authorize = authorizeYouTube,
                                 onDone = { currentScreen = "preview" }
                             )
-                            "youtube" -> Column(Modifier.fillMaxSize()
+                            "youtube", "youtubeForStream" -> Column(Modifier.fillMaxSize()
                                 .safeDrawingPadding().imePadding()
                                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                                 .padding(16.dp)) {
-                                TextButton(onClick = { currentScreen = "settings" }) { Text("Back to Settings") }
+                                TextButton(enabled = !setupState.busy,
+                                    onClick = { currentScreen = if (currentScreen == "youtubeForStream") "youtubeBroadcast" else "settings" }) {
+                                    Text(if (currentScreen == "youtubeForStream") "Back to broadcast" else "Back to Settings")
+                                }
                                 if (setupState.busy) LinearProgressIndicator()
                                 setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                 YouTubeAccountFields(setup, authorizeYouTube)
+                                YouTubeAudienceSettings(setup)
                             }
                             "settings" -> SettingsScreen(
                                 viewModel = viewModel,

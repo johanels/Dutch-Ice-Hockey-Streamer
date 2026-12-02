@@ -43,6 +43,14 @@ class YouTubeClientTest {
         assertEquals("upcoming", requests[0].url.queryParameter("broadcastStatus"))
     }
 
+    @Test fun scheduledStartIsParsedWhenPresent() {
+        val json = JSONObject(broadcast()).also {
+            it.getJSONObject("snippet").put("scheduledStartTime", "2026-12-02T18:30:00Z")
+        }
+        assertEquals("2026-12-02T18:30:00Z", YouTubeClient.parseBroadcast(json).scheduledStartTime)
+        assertEquals("", YouTubeClient.parseBroadcast(JSONObject(broadcast())).scheduledStartTime)
+    }
+
     @Test fun createRequiresAudienceAndSendsExplicitVisibility() = runBlocking {
         client(200 to broadcast()).create("token", "Hockey", "unlisted", false, "Match details")
         val body = JSONObject(Buffer().also { requests.single().body!!.writeTo(it) }.readUtf8())

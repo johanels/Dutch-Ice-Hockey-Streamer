@@ -21,7 +21,8 @@ data class SetupState(
     val destination: YouTubeDestination? = null,
     val activeBroadcast: YouTubeBroadcast? = null,
     val liveRequested: Boolean = false,
-    val authorized: Boolean = false
+    val authorized: Boolean = false,
+    val creationNeedsReview: Boolean = false
 )
 
 class SetupViewModel @JvmOverloads constructor(
@@ -92,7 +93,7 @@ class SetupViewModel @JvmOverloads constructor(
             error = googleAuthorizationError(statusCode, cancelled))
     }
 
-    fun authorized(accessToken: String?) {
+    fun authorized(accessToken: String?, loadScheduled: Boolean = false) {
         _state.value = _state.value.copy(busy = false)
         if (accessToken.isNullOrBlank()) {
             authorizationFailed()
@@ -102,7 +103,15 @@ class SetupViewModel @JvmOverloads constructor(
         work {
             val channels = youtube.channels(accessToken)
             if (channels.isEmpty()) throw YouTubeException("No YouTube channel was returned. Create a channel or choose a different Google account.")
-            _state.value = _state.value.copy(authorized = true, channels = channels)
+            if (loadScheduled) {
+                if (channels.singleOrNull()?.id != _state.value.progress.channelId) {
+                    throw YouTubeException("The authorized channel does not match the saved channel. Open YouTube Settings to reconnect and confirm it.")
+                }
+                val broadcasts = youtube.broadcasts(accessToken)
+                _state.value = _state.value.copy(authorized = true, channels = channels, broadcasts = broadcasts)
+            } else {
+                _state.value = _state.value.copy(authorized = true, channels = channels)
+            }
         }
     }
 
@@ -116,6 +125,16 @@ class SetupViewModel @JvmOverloads constructor(
 
     fun useYouTube(enabled: Boolean) = work {
         persist(_state.value.progress.copy(useYouTube = enabled))
+    }
+
+    fun setMadeForKids(enabled: Boolean) = work {
+        persist(_state.value.progress.copy(madeForKids = enabled))
+    }
+
+    fun silentAuthorizationNeedsSettings() {
+        token = null
+        _state.value = _state.value.copy(busy = false, authorized = false,
+            error = "YouTube authorization needs attention. Open YouTube Settings to reconnect.")
     }
 
     fun disconnect(onDisconnected: () -> Unit) = work {
@@ -146,8 +165,29 @@ class SetupViewModel @JvmOverloads constructor(
             broadcast = null, destination = null)
     }
 
+    fun createAndPrepareBroadcast(title: String, privacy: String, description: String) = work {
+        val accessToken = checkedToken()
+        if (_state.value.creationNeedsReview) {
+            throw YouTubeException("Check YouTube Studio for a previously created broadcast before creating another.")
+        }
+        _state.value = _state.value.copy(creationNeedsReview = true)
+        val broadcast = youtube.create(accessToken, title.trim(), privacy, _state.value.progress.madeForKids,
+            description.trim(), previewBeforeLive = true)
+        _state.value = _state.value.copy(broadcasts = listOf(broadcast) + _state.value.broadcasts)
+        prepareBroadcastInternal(accessToken, broadcast)
+        _state.value = _state.value.copy(creationNeedsReview = false)
+    }
+
+    fun acknowledgeCreationReview() {
+        _state.value = _state.value.copy(creationNeedsReview = false)
+    }
+
     fun prepareBroadcast(broadcast: YouTubeBroadcast) = work {
         val token = checkedToken()
+        prepareBroadcastInternal(token, broadcast)
+    }
+
+    private suspend fun prepareBroadcastInternal(token: String, broadcast: YouTubeBroadcast) {
         _state.value = _state.value.copy(broadcast = null, destination = null)
         // Re-read before confirmation: visibility/binding may have changed in YouTube Studio.
         val fresh = youtube.broadcasts(token).firstOrNull { it.id == broadcast.id }
