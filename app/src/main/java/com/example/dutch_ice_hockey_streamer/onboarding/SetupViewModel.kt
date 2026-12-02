@@ -83,12 +83,11 @@ class SetupViewModel @JvmOverloads constructor(
             channels = emptyList(), broadcasts = emptyList(), broadcast = null, destination = null)
     }
 
-    fun authorizationFailed(cancelled: Boolean = false) {
+    fun authorizationFailed(cancelled: Boolean = false, statusCode: Int? = null) {
         token = null
-        AppLog.w("YouTube", if (cancelled) "Authorization cancelled" else "Authorization failed; private details omitted")
+        AppLog.w("YouTube", "Authorization unsuccessful status=${statusCode ?: "unavailable"}; private details omitted")
         _state.value = _state.value.copy(busy = false, authorized = false,
-            error = if (cancelled) "Google authorization cancelled. Retry or skip this step."
-            else "Google authorization failed. Check internet access, Google Play services, the Android OAuth package/signing certificate, and test-user access.")
+            error = googleAuthorizationError(statusCode, cancelled))
     }
 
     fun authorized(accessToken: String?) {

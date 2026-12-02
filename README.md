@@ -54,6 +54,8 @@ The app developer needs a Google Cloud project with **YouTube Data API v3** enab
 
 Native authorization uses Google Play services; no downloaded OAuth JSON, embedded client secret, or backend server is needed for this foreground flow. Users do not need Cloud projects. Do not commit credentials. Access tokens and fetched stream keys stay in memory; saved channel metadata and setup progress are in no-backup storage. Google processes authorization and API requests. **Settings → YouTube** can change the destination or forget the local channel; revoke Google's grant separately at [Google Account connections](https://myaccount.google.com/connections).
 
+Authorization failures show a numeric Google status when available, not account details or raw provider messages. Status 10 indicates a developer configuration problem: check the OAuth project's Android package and signing SHA-1. A closed authorization screen without a status is not proof that you cancelled. Setup and YouTube screens keep content clear of system bars and the keyboard.
+
 Confirm the channel returned by Google rather than assuming every managed/Brand channel is available. If your channel is missing, use manual RTMP rather than selecting the wrong identity. Live streaming must be enabled for the channel (initial activation may take up to 24 hours). H.264 is required by this integration. Broadcast creation and stream binding change YouTube resources; after a failed request, check Studio before retrying to avoid duplicate broadcasts. Created resources remain on YouTube if setup is abandoned.
 
 Google/Brand-channel authorization and live broadcasting still require qualification with an authorized account; fake-transport checks are not a live-service certification.

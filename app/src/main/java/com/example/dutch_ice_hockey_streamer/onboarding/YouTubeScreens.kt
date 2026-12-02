@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.dp
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.api.Scope
+import com.google.android.gms.common.api.ApiException
 import com.example.dutch_ice_hockey_streamer.youtube.YOUTUBE_SCOPE
 import com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination
 
@@ -24,15 +25,17 @@ fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
     val context = LocalContext.current
     val client = remember(context) { Identity.getAuthorizationClient(context) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        if (result.resultCode != Activity.RESULT_OK) {
-            model.authorizationFailed(cancelled = true)
+        val cancelled = result.resultCode != Activity.RESULT_OK
+        if (result.data == null) {
+            model.authorizationFailed(cancelled = cancelled)
         } else {
             try {
                 val authorization = client.getAuthorizationResultFromIntent(result.data)
-                if (YOUTUBE_SCOPE !in authorization.grantedScopes) model.authorizationFailed()
+                if (cancelled) model.authorizationFailed(cancelled = true)
+                else if (YOUTUBE_SCOPE !in authorization.grantedScopes) model.authorizationFailed()
                 else model.authorized(authorization.accessToken)
-            } catch (_: com.google.android.gms.common.api.ApiException) {
-                model.authorizationFailed()
+            } catch (e: ApiException) {
+                model.authorizationFailed(cancelled = cancelled, statusCode = e.statusCode)
             }
         }
     }
@@ -47,7 +50,9 @@ fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
                 else launcher.launch(IntentSenderRequest.Builder(intent).build())
             } else if (YOUTUBE_SCOPE !in result.grantedScopes) model.authorizationFailed()
             else model.authorized(result.accessToken)
-        }.addOnFailureListener { model.authorizationFailed() }
+        }.addOnFailureListener { error ->
+            model.authorizationFailed(statusCode = (error as? ApiException)?.statusCode)
+        }
     }
 }
 
@@ -93,7 +98,8 @@ fun YouTubeBroadcastScreen(
     var privacy by rememberSaveable { mutableStateOf("unlisted") }
     var kids by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var createConfirmed by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+        .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("YouTube broadcast", style = MaterialTheme.typography.headlineSmall)
         OutlinedButton(enabled = !state.busy, onClick = onBack) { Text("Back to preview") }

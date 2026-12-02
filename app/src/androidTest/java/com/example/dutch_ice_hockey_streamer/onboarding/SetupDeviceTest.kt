@@ -3,6 +3,7 @@ package com.example.dutch_ice_hockey_streamer.onboarding
 import android.app.Application
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,6 +15,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -133,10 +136,21 @@ class SetupDeviceTest {
         assertTrue(model.state.value.progress.useYouTube)
         val text = File(context.noBackupFilesDir, "onboarding.json").readText()
         assertFalse(text.contains("fake-token"))
-        compose.runOnUiThread { model.authorizationStarted(); model.authorizationFailed(cancelled = true) }
+        compose.runOnUiThread {
+            model.authorizationStarted()
+            model.authorizationFailed(cancelled = true,
+                statusCode = com.google.android.gms.common.api.CommonStatusCodes.CANCELED)
+        }
         assertFalse(model.state.value.authorized)
         assertFalse(model.state.value.busy)
         assertTrue(model.state.value.error.orEmpty().contains("cancelled"))
+        compose.runOnUiThread {
+            model.authorizationStarted()
+            model.authorizationFailed(cancelled = true,
+                statusCode = com.google.android.gms.common.api.CommonStatusCodes.DEVELOPER_ERROR)
+        }
+        assertTrue(model.state.value.error.orEmpty().contains("Google status 10"))
+        assertFalse(model.state.value.error.orEmpty().contains("cancelled"))
         assertEquals("channel", model.state.value.progress.channelId)
         compose.runOnUiThread { model.disconnect {} }
         withTimeout(5_000) { model.state.first { it.progress.channelId.isBlank() && !it.busy } }
@@ -191,7 +205,8 @@ class SetupDeviceTest {
         compose.setContent {
             MaterialTheme {
                 Surface {
-                    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Welcome - YouTube", style = MaterialTheme.typography.headlineSmall)
                         Text("Step 1 of 3 - Everything here is optional")
                         YouTubeAccountFields(model) { authorizeClicks++ }
@@ -204,5 +219,43 @@ class SetupDeviceTest {
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val output = File(instrumentation.targetContext.cacheDir, "onboarding-youtube-component.png")
         output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+
+    @Test fun broadcastContentStaysInsideSystemBarsAndScrollsAboveKeyboard() {
+        val model = model()
+        compose.runOnUiThread { compose.activity.enableEdgeToEdge() }
+        compose.setContent {
+            MaterialTheme {
+                Surface {
+                    YouTubeBroadcastScreen(model, authorize = {}, onBack = {}, onStart = {})
+                }
+            }
+        }
+        val heading = compose.onNodeWithText("YouTube broadcast").fetchSemanticsNode().boundsInRoot
+        var topInset = 0
+        compose.runOnUiThread {
+            topInset = androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())?.top ?: 0
+        }
+        assertTrue("Heading must clear the status bar", heading.top >= topInset)
+        compose.onNodeWithText("Title").performScrollTo().performClick().performTextInput("Sample broadcast")
+        compose.waitUntil(5_000) {
+            var visible = false
+            compose.runOnUiThread {
+                visible = androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+            }
+            visible
+        }
+        compose.onNodeWithText("Create broadcast").performScrollTo()
+        val button = compose.onNodeWithText("Create broadcast").fetchSemanticsNode().boundsInRoot
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        var imeInset = 0
+        compose.runOnUiThread {
+            imeInset = androidx.core.view.ViewCompat.getRootWindowInsets(compose.activity.window.decorView)
+                ?.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime())?.bottom ?: 0
+        }
+        assertTrue("Keyboard must actually be visible for this check", imeInset > 0)
+        assertTrue("Create button must remain above the keyboard", button.bottom <= rootBounds.bottom - imeInset)
     }
 }

@@ -15,6 +15,8 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -164,8 +166,9 @@ class MainActivity : ComponentActivity() {
                                 onDone = { currentScreen = "preview" }
                             )
                             "youtube" -> Column(Modifier.fillMaxSize()
-                                .padding(16.dp)
-                                .verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                                .safeDrawingPadding().imePadding()
+                                .verticalScroll(androidx.compose.foundation.rememberScrollState())
+                                .padding(16.dp)) {
                                 TextButton(onClick = { currentScreen = "settings" }) { Text("Back to Settings") }
                                 if (setupState.busy) LinearProgressIndicator()
                                 setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

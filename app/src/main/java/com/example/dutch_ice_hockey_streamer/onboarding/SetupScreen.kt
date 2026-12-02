@@ -29,7 +29,8 @@ fun SetupScreen(
             else model.finish(onDone)
         }
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
+        .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Welcome — ${listOf("YouTube", "HockeyData", "Branding", "Review")[step]}",
             style = MaterialTheme.typography.headlineSmall)
