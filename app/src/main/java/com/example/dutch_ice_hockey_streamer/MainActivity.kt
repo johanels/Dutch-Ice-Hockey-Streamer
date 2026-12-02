@@ -38,6 +38,7 @@ import com.example.dutch_ice_hockey_streamer.submenus.*
 import com.example.dutch_ice_hockey_streamer.ui.theme.WhoElsStreamerTheme
 import com.example.dutch_ice_hockey_streamer.onboarding.*
 import com.example.dutch_ice_hockey_streamer.youtube.broadcastDetails
+import com.example.dutch_ice_hockey_streamer.youtube.StreamGameDialog
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 
 class MainActivity : ComponentActivity() {
@@ -97,6 +98,8 @@ class MainActivity : ComponentActivity() {
                                 setup.clearBroadcast()
                                 currentScreen = "preview"
                             }
+                            "selectStreamGame" -> currentScreen = "preview"
+                            "hockeyForStream" -> currentScreen = "selectStreamGame"
                             "preview" -> {
                                 val now = SystemClock.elapsedRealtime()
                                 if (now - lastBackPress <= BACK_PRESS_CONFIRMATION_WINDOW_MS) {
@@ -115,7 +118,7 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(currentScreen) {
                         AppLog.i("Navigation", "Screen=$currentScreen")
-                        requestedOrientation = if (currentScreen == "preview" || currentScreen == "youtubeBroadcast") {
+                        requestedOrientation = if (currentScreen in listOf("preview", "youtubeBroadcast", "selectStreamGame")) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
                             ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
@@ -132,7 +135,7 @@ class MainActivity : ComponentActivity() {
                             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
                         }
                         when (currentScreen) {
-                            "preview", "youtubeBroadcast" -> PreviewPermissionGate(
+                            "preview", "youtubeBroadcast", "selectStreamGame" -> PreviewPermissionGate(
                                 permissions = capturePermissions,
                                 onRequest = ::requestCapturePermissions,
                                 onOpenSettings = {
@@ -148,10 +151,21 @@ class MainActivity : ComponentActivity() {
                                             if (setup.state.value.progress.useYouTube &&
                                                 !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
                                                 setup.clearBroadcast()
-                                                currentScreen = "youtubeBroadcast"
+                                                currentScreen = "selectStreamGame"
                                             } else viewModel.toggleStreaming()
                                         }
                                     )
+                                    if (currentScreen == "selectStreamGame") {
+                                        val hockey: HockeyDiscoveryViewModel =
+                                            androidx.lifecycle.viewmodel.compose.viewModel()
+                                        val hockeyState by hockey.state.collectAsState()
+                                        StreamGameDialog(
+                                            state = hockeyState,
+                                            onChooseGame = { currentScreen = "hockeyForStream" },
+                                            onContinue = { currentScreen = "youtubeBroadcast" },
+                                            onCancel = { currentScreen = "preview" }
+                                        )
+                                    }
                                     if (currentScreen == "youtubeBroadcast") {
                                         androidx.compose.ui.window.Dialog(
                                             onDismissRequest = { setup.clearBroadcast(); currentScreen = "preview" },
@@ -231,6 +245,7 @@ class MainActivity : ComponentActivity() {
                                 onBack = { currentScreen = "settings" }
                             )
                             "hockey" -> HockeySettingsScreen(onBack = { currentScreen = "settings" })
+                            "hockeyForStream" -> HockeySettingsScreen(onBack = { currentScreen = "selectStreamGame" })
                             "logs" -> LogsScreen(onBack = { currentScreen = "settings" })
                             "about" -> AboutScreen(
                                 onBack = { currentScreen = "settings" }

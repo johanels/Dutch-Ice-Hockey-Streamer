@@ -54,6 +54,67 @@ class YouTubeClientTest {
         assertTrue(body.getJSONObject("contentDetails").getBoolean("enableAutoStop"))
     }
 
+    @Test fun previewBroadcastRequiresExplicitLiveAndExplicitStop() = runBlocking {
+        client(200 to broadcast()).create("token", "Hockey", "private", false,
+            "Details", previewBeforeLive = true)
+        val body = JSONObject(Buffer().also { requests.single().body!!.writeTo(it) }.readUtf8())
+        val details = body.getJSONObject("contentDetails")
+        assertFalse(details.getBoolean("enableAutoStart"))
+        assertFalse(details.getBoolean("enableAutoStop"))
+        assertTrue(details.getJSONObject("monitorStream").getBoolean("enableMonitorStream"))
+    }
+
+    @Test fun transitionChecksYouTubeStreamStatusBeforeSendingLiveOrTesting() = runBlocking {
+        val api = client(
+            200 to """{"items":[{"status":{"streamStatus":"inactive"}}]}""",
+            200 to """{"items":[{"status":{"streamStatus":"active"}}]}""",
+            200 to """{"id":"broadcast","status":{"lifeCycleStatus":"testing"}}""",
+            200 to """{"id":"broadcast","status":{"lifeCycleStatus":"complete"}}"""
+        )
+        try {
+            api.transition("token", "broadcast", "stream", YouTubeTransition.LIVE)
+            fail("Inactive stream must not be transitioned live")
+        } catch (e: YouTubeException) {
+            assertTrue(e.message.orEmpty().contains("active stream"))
+        }
+        assertEquals(1, requests.size)
+        api.transition("token", "broadcast", "stream", YouTubeTransition.TESTING)
+        assertEquals("stream", requests[1].url.queryParameter("id"))
+        assertEquals("POST", requests[2].method)
+        assertEquals("testing", requests[2].url.queryParameter("broadcastStatus"))
+        assertEquals("", Buffer().also { requests[2].body!!.writeTo(it) }.readUtf8())
+        api.transition("token", "broadcast", "stream", YouTubeTransition.COMPLETE)
+        assertEquals("complete", requests[3].url.queryParameter("broadcastStatus"))
+    }
+
+    @Test fun missingStreamDoesNotTransition() = runBlocking {
+        val api = client(200 to """{"items":[]}""")
+        try {
+            api.transition("token", "broadcast", "stream", YouTubeTransition.TESTING)
+            fail("Missing stream must not be transitioned")
+        } catch (_: YouTubeException) { }
+        assertEquals(1, requests.size)
+    }
+
+    @Test fun thumbnailUploadUsesMediaEndpointAndRejectsInvalidImages() = runBlocking {
+        val image = byteArrayOf(1, 2, 3)
+        val api = client(200 to """{"items":[]}""")
+        api.setThumbnail("token", "broadcast", image, "image/png")
+        val request = requests.single()
+        assertEquals("/upload/youtube/v3/thumbnails/set", request.url.encodedPath)
+        assertEquals("media", request.url.queryParameter("uploadType"))
+        assertEquals("broadcast", request.url.queryParameter("videoId"))
+        assertEquals("image/png", request.body!!.contentType().toString())
+        assertArrayEquals(image, Buffer().also { request.body!!.writeTo(it) }.readByteArray())
+        for ((bytes, type) in listOf(byteArrayOf() to "image/png", image to "image/gif")) {
+            try {
+                api.setThumbnail("token", "broadcast", bytes, type)
+                fail("Invalid thumbnail must not be sent")
+            } catch (_: IllegalArgumentException) { }
+        }
+        assertEquals(1, requests.size)
+    }
+
     @Test fun descriptionsRespectTheLimitAndDefaultToEmptyForManualCallers() = runBlocking {
         client(200 to broadcast()).create("token", "Hockey", "private", false)
         val manual = JSONObject(Buffer().also { requests.single().body!!.writeTo(it) }.readUtf8())

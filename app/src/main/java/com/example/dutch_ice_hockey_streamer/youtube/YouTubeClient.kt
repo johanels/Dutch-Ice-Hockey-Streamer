@@ -25,6 +25,10 @@ data class YouTubeBroadcast(
     val autoStart: Boolean
 )
 
+enum class YouTubeTransition(val apiValue: String) {
+    TESTING("testing"), LIVE("live"), COMPLETE("complete")
+}
+
 class YouTubeDestination(val url: String, val key: String) {
     override fun toString() = "YouTubeDestination(redacted)"
 }
@@ -63,7 +67,14 @@ class YouTubeClient(
         return result
     }
 
-    suspend fun create(token: String, title: String, privacy: String, madeForKids: Boolean, description: String = ""): YouTubeBroadcast {
+    suspend fun create(
+        token: String,
+        title: String,
+        privacy: String,
+        madeForKids: Boolean,
+        description: String = "",
+        previewBeforeLive: Boolean = false
+    ): YouTubeBroadcast {
         require(title.isNotBlank() && title.length <= 100 && '<' !in title && '>' !in title) {
             "Use a title of 1–100 characters without angle brackets."
         }
@@ -75,8 +86,9 @@ class YouTubeClient(
             .put("description", description)
             .put("scheduledStartTime", Instant.now().plusSeconds(60).toString()))
             .put("status", JSONObject().put("privacyStatus", privacy).put("selfDeclaredMadeForKids", madeForKids))
-            .put("contentDetails", JSONObject().put("enableAutoStart", true).put("enableAutoStop", true)
-                .put("monitorStream", JSONObject().put("enableMonitorStream", false)))
+            .put("contentDetails", JSONObject().put("enableAutoStart", !previewBeforeLive)
+                .put("enableAutoStop", !previewBeforeLive)
+                .put("monitorStream", JSONObject().put("enableMonitorStream", previewBeforeLive)))
         return parseBroadcast(request(token, "liveBroadcasts",
             mapOf("part" to "snippet,status,contentDetails"), json))
     }
@@ -104,17 +116,60 @@ class YouTubeClient(
         return YouTubeDestination(url, key)
     }
 
+    suspend fun streamStatus(token: String, streamId: String): String {
+        require(streamId.isNotBlank())
+        val items = request(token, "liveStreams", mapOf("part" to "status", "id" to streamId))
+            .getJSONArray("items")
+        if (items.length() != 1) throw YouTubeException("The selected broadcast's stream is unavailable.")
+        return items.getJSONObject(0).getJSONObject("status").getString("streamStatus")
+    }
+
+    suspend fun transition(token: String, broadcastId: String, streamId: String, target: YouTubeTransition) {
+        require(broadcastId.isNotBlank())
+        if (target != YouTubeTransition.COMPLETE && streamStatus(token, streamId) != "active") {
+            throw YouTubeException("YouTube has not received an active stream yet. Wait and retry.")
+        }
+        request(token, "liveBroadcasts/transition",
+            mapOf("part" to "id,status", "id" to broadcastId, "broadcastStatus" to target.apiValue),
+            method = "POST")
+    }
+
+    suspend fun setThumbnail(token: String, broadcastId: String, image: ByteArray, mimeType: String) {
+        require(broadcastId.isNotBlank())
+        require(mimeType == "image/jpeg" || mimeType == "image/png")
+        require(image.isNotEmpty() && image.size <= 50 * 1024 * 1024) {
+            "The thumbnail must be a JPEG or PNG of at most 50 MB."
+        }
+        request(token, "thumbnails/set", mapOf("videoId" to broadcastId, "uploadType" to "media"),
+            method = "POST", media = image, mediaType = mimeType)
+    }
+
     private suspend fun request(
         token: String,
         endpoint: String,
         parameters: Map<String, String>,
-        body: JSONObject? = null
+        body: JSONObject? = null,
+        method: String = if (body == null) "GET" else "POST",
+        media: ByteArray? = null,
+        mediaType: String? = null
     ): JSONObject = withContext(Dispatchers.IO) {
-        val url = "https://www.googleapis.com/youtube/v3/".toHttpUrl().newBuilder()
+        require(body == null || media == null)
+        val base = if (media == null) "https://www.googleapis.com/youtube/v3/"
+            else "https://www.googleapis.com/upload/youtube/v3/"
+        val url = base.toHttpUrl().newBuilder()
         endpoint.split('/').forEach(url::addPathSegment)
         parameters.filterValues { it.isNotEmpty() }.forEach { (key, value) -> url.addQueryParameter(key, value) }
         val request = Request.Builder().url(url.build()).header("Authorization", "Bearer $token")
-        if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
+        when (method) {
+            "GET" -> require(body == null)
+            "POST" -> request.post(if (media != null) {
+                media.toRequestBody(checkNotNull(mediaType).toMediaType())
+            } else {
+                (body?.toString() ?: "").toRequestBody(
+                    if (body == null) null else "application/json".toMediaType())
+            })
+            else -> throw IllegalArgumentException("Unsupported YouTube request method")
+        }
         try {
             http.newCall(request.build()).execute().use { response ->
                 val source = response.body.source()
