@@ -157,9 +157,8 @@ fun YouTubeBroadcastScreen(
         AlertDialog(onDismissRequest = model::clearBroadcast,
             title = { Text("Send video to YouTube?") },
             text = { Text("Channel: ${state.progress.channelName}\nBroadcast: ${broadcast.title}\nVisibility: ${broadcast.privacy}\n\n" +
-                if (broadcast.autoStart) "Sending video can make this broadcast live immediately. Stop streaming to disconnect; check YouTube Studio to confirm it has ended."
-                else "This broadcast has auto-start disabled. After sending video, start and end the broadcast in YouTube Studio.") },
-            confirmButton = { Button(onClick = { model.clearBroadcast(); onStart(destination) }) { Text("Confirm and send video") } },
+                "Auto-start is disabled. Sending video does not start the broadcast. Use Go live from the preview when ready.") },
+            confirmButton = { Button(onClick = { model.activateBroadcast(); onStart(destination) }) { Text("Confirm and send video") } },
             dismissButton = { TextButton(onClick = model::clearBroadcast) { Text("Cancel") } })
     }
 }

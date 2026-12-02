@@ -38,7 +38,7 @@ class YouTubeClientTest {
             200 to """{"items":[${broadcast("second")}]}"""
         ).broadcasts("token")
         assertEquals(listOf("first", "second"), result.map { it.id })
-        assertTrue(result.all { it.privacy == "unlisted" && it.autoStart })
+        assertTrue(result.all { it.privacy == "unlisted" && it.autoStart == true })
         assertEquals("next", requests[1].url.queryParameter("pageToken"))
         assertEquals("upcoming", requests[0].url.queryParameter("broadcastStatus"))
     }
@@ -61,7 +61,22 @@ class YouTubeClientTest {
         val details = body.getJSONObject("contentDetails")
         assertFalse(details.getBoolean("enableAutoStart"))
         assertFalse(details.getBoolean("enableAutoStop"))
-        assertTrue(details.getJSONObject("monitorStream").getBoolean("enableMonitorStream"))
+        assertFalse(details.getJSONObject("monitorStream").getBoolean("enableMonitorStream"))
+    }
+
+    @Test fun existingBroadcastMustExplicitlyDisableAutostartAndMonitor() {
+        val safe = YouTubeBroadcast("b", "Game", "private", "s", false, false)
+        safe.requireLocalPreview()
+        val unsafe = listOf(
+            safe.copy(autoStart = true), safe.copy(autoStart = null),
+            safe.copy(monitorEnabled = true), safe.copy(monitorEnabled = null)
+        )
+        unsafe.forEach {
+            try {
+                it.requireLocalPreview()
+                fail("Unsafe or unknown settings must not be sent video")
+            } catch (_: YouTubeException) { }
+        }
     }
 
     @Test fun transitionChecksYouTubeStreamStatusBeforeSendingLiveOrTesting() = runBlocking {

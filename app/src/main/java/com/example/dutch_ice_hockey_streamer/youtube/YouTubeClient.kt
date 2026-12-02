@@ -22,8 +22,18 @@ data class YouTubeBroadcast(
     val title: String,
     val privacy: String,
     val streamId: String,
-    val autoStart: Boolean
+    val autoStart: Boolean?,
+    val monitorEnabled: Boolean? = null
 )
+
+fun YouTubeBroadcast.requireLocalPreview() {
+    if (autoStart != false) {
+        throw YouTubeException("This broadcast has auto-start enabled or its setting is unavailable. Disable auto-start in YouTube Studio or create a new broadcast before sending video.")
+    }
+    if (monitorEnabled != false) {
+        throw YouTubeException("This broadcast's YouTube monitor is enabled or unavailable. Create a new broadcast in the app for the local preview workflow.")
+    }
+}
 
 enum class YouTubeTransition(val apiValue: String) {
     TESTING("testing"), LIVE("live"), COMPLETE("complete")
@@ -88,7 +98,7 @@ class YouTubeClient(
             .put("status", JSONObject().put("privacyStatus", privacy).put("selfDeclaredMadeForKids", madeForKids))
             .put("contentDetails", JSONObject().put("enableAutoStart", !previewBeforeLive)
                 .put("enableAutoStop", !previewBeforeLive)
-                .put("monitorStream", JSONObject().put("enableMonitorStream", previewBeforeLive)))
+                .put("monitorStream", JSONObject().put("enableMonitorStream", false)))
         return parseBroadcast(request(token, "liveBroadcasts",
             mapOf("part" to "snippet,status,contentDetails"), json))
     }
@@ -192,7 +202,11 @@ class YouTubeClient(
             json.getString("id"), json.getJSONObject("snippet").getString("title"),
             json.getJSONObject("status").getString("privacyStatus"),
             json.getJSONObject("contentDetails").optString("boundStreamId"),
-            json.getJSONObject("contentDetails").optBoolean("enableAutoStart"))
+            json.getJSONObject("contentDetails").takeIf { it.has("enableAutoStart") && !it.isNull("enableAutoStart") }
+                ?.getBoolean("enableAutoStart"),
+            json.getJSONObject("contentDetails").optJSONObject("monitorStream")
+                ?.takeIf { it.has("enableMonitorStream") }
+                ?.getBoolean("enableMonitorStream"))
 
         fun errorMessage(status: Int, body: String): String {
             val reason = try {

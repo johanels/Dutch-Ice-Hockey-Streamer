@@ -18,6 +18,8 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -25,6 +27,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.verticalScroll
@@ -74,6 +77,10 @@ class MainActivity : ComponentActivity() {
                     var currentScreen by rememberSaveable { mutableStateOf("loading") }
                     var permissionsRequested by rememberSaveable { mutableStateOf(false) }
                     val setupState by setup.state.collectAsState()
+                    val connected by viewModel.isStreaming.collectAsState()
+                    var confirmGoLive by remember { mutableStateOf(false) }
+                    var confirmLocalStop by remember { mutableStateOf(false) }
+                    var confirmFinishDisconnected by remember { mutableStateOf(false) }
                     val authorizeYouTube = rememberYouTubeAuthorization(setup)
                     LaunchedEffect(setupState.loaded) {
                         if (setupState.loaded && currentScreen == "loading") {
@@ -148,13 +155,100 @@ class MainActivity : ComponentActivity() {
                                         viewModel = viewModel,
                                         onNavigateSettings = { currentScreen = "settings" },
                                         onToggleStreaming = {
-                                            if (setup.state.value.progress.useYouTube &&
+                                            if (setup.state.value.activeBroadcast != null &&
+                                                !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
+                                                confirmFinishDisconnected = true
+                                            } else if (setup.state.value.progress.useYouTube &&
                                                 !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
                                                 setup.clearBroadcast()
                                                 currentScreen = "selectStreamGame"
-                                            } else viewModel.toggleStreaming()
+                                            } else {
+                                                viewModel.toggleStreaming()
+                                                if (!viewModel.isStreaming.value && !viewModel.isStreamConnecting.value &&
+                                                    !setup.state.value.liveRequested) setup.forgetActiveBroadcast()
+                                            }
+                                        },
+                                        onStopStreaming = {
+                                            if (setup.state.value.busy && setup.state.value.activeBroadcast != null) {
+                                                Toast.makeText(context, "Wait for the YouTube request to finish.", Toast.LENGTH_LONG).show()
+                                            } else if (setup.state.value.activeBroadcast == null) {
+                                                viewModel.stopStreamingAndRecording()
+                                            } else if (!setup.state.value.liveRequested) {
+                                                viewModel.stopStreamingAndRecording()
+                                                setup.forgetActiveBroadcast()
+                                            } else {
+                                                setup.finishActiveBroadcast { viewModel.stopStreamingAndRecording() }
+                                            }
                                         }
                                     )
+                                    if (currentScreen == "preview" && setupState.activeBroadcast != null) {
+                                        Surface(Modifier.align(Alignment.TopCenter).padding(8.dp),
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+                                            Column(Modifier.padding(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Text(if (setupState.liveRequested)
+                                                    "Go-live requested. Verify broadcast status in YouTube Studio."
+                                                else "Local preview; YouTube auto-start is disabled")
+                                                setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                                if (setupState.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                                if (!setupState.liveRequested) Button(
+                                                    enabled = connected && !setupState.busy,
+                                                    onClick = { confirmGoLive = true }
+                                                ) { Text("Go live and record") }
+                                                if (!connected && setupState.liveRequested && !setupState.busy) {
+                                                    TextButton(onClick = { confirmFinishDisconnected = true }) {
+                                                        Text("End YouTube broadcast")
+                                                    }
+                                                }
+                                                if (setupState.error != null && !setupState.busy) {
+                                                    TextButton(onClick = { confirmLocalStop = true }) {
+                                                        Text("Stop video and recording locally")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (confirmGoLive) {
+                                        AlertDialog(
+                                            onDismissRequest = { confirmGoLive = false },
+                                            title = { Text("Go live on YouTube?") },
+                                            text = { Text("Start local recording and make this broadcast live for its selected audience.") },
+                                            confirmButton = { Button(onClick = {
+                                                confirmGoLive = false
+                                                setup.goLive(viewModel::startRecordingForGoLive, viewModel::onYouTubeLiveRequested)
+                                            }) { Text("Go live and record") } },
+                                            dismissButton = { TextButton(onClick = { confirmGoLive = false }) { Text("Cancel") } }
+                                        )
+                                    }
+                                    if (confirmLocalStop) {
+                                        AlertDialog(
+                                            onDismissRequest = { confirmLocalStop = false },
+                                            title = { Text("Stop locally?") },
+                                            text = { Text("This stops video and recording on this device. It does not end the YouTube broadcast. Check and end it in YouTube Studio.") },
+                                            confirmButton = { Button(onClick = {
+                                                confirmLocalStop = false
+                                                viewModel.stopStreamingAndRecording()
+                                            }) { Text("Stop locally") } },
+                                            dismissButton = { TextButton(onClick = { confirmLocalStop = false }) { Text("Cancel") } }
+                                        )
+                                    }
+                                    if (confirmFinishDisconnected) {
+                                        AlertDialog(
+                                            onDismissRequest = { confirmFinishDisconnected = false },
+                                            title = { Text("End YouTube broadcast?") },
+                                            text = { Text("The video connection is not active. End the broadcast on YouTube and stop any local recording?") },
+                                            confirmButton = { Button(onClick = {
+                                                confirmFinishDisconnected = false
+                                                if (setup.state.value.liveRequested) {
+                                                    setup.finishActiveBroadcast { viewModel.stopStreamingAndRecording() }
+                                                } else {
+                                                    viewModel.stopStreamingAndRecording()
+                                                    setup.forgetActiveBroadcast()
+                                                }
+                                            }) { Text("End broadcast") } },
+                                            dismissButton = { TextButton(onClick = { confirmFinishDisconnected = false }) { Text("Cancel") } }
+                                        )
+                                    }
                                     if (currentScreen == "selectStreamGame") {
                                         val hockey: HockeyDiscoveryViewModel =
                                             androidx.lifecycle.viewmodel.compose.viewModel()
@@ -180,7 +274,7 @@ class MainActivity : ComponentActivity() {
                                                     onBack = { setup.clearBroadcast(); currentScreen = "preview" },
                                                     onStart = { destination ->
                                                         currentScreen = "preview"
-                                                        viewModel.startYouTubeStream(destination)
+                                                        if (!viewModel.startYouTubeStream(destination)) setup.forgetActiveBroadcast()
                                                     },
                                                     gameDetails = hockeyState.broadcastDetails())
                                             }

@@ -165,7 +165,7 @@ class SetupDeviceTest {
         val requests = mutableListOf<Request>()
         var bindingAttempts = 0
         val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private"},
-            "contentDetails":{"enableAutoStart":false}}"""
+            "contentDetails":{"enableAutoStart":false,"monitorStream":{"enableMonitorStream":false}}}"""
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests += request
@@ -201,6 +201,53 @@ class SetupDeviceTest {
         assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
         assertEquals("private", model.state.value.broadcast?.privacy)
         assertFalse(File(context.noBackupFilesDir, "onboarding.json").readText().contains("fake-stream-key"))
+    }
+
+    @Test fun goLiveWaitsForExplicitActionAndRecording() = runBlocking {
+        val requests = mutableListOf<Request>()
+        val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private"},
+            "contentDetails":{"boundStreamId":"stream","enableAutoStart":false,"monitorStream":{"enableMonitorStream":false}}}"""
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val body = when (request.url.pathSegments.last()) {
+                "channels" -> """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+                "liveBroadcasts" -> """{"items":[$broadcast]}"""
+                "liveStreams" -> if (request.url.queryParameter("part") == "status") {
+                    """{"items":[{"status":{"streamStatus":"active"}}]}"""
+                } else {
+                    """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-stream-key"}}}]}"""
+                }
+                "transition" -> """{"id":"broadcast"}"""
+                else -> error("Unexpected YouTube request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
+        withTimeout(5_000) { model.state.first { it.progress.useYouTube && !it.busy } }
+        compose.runOnUiThread { model.loadBroadcasts() }
+        withTimeout(5_000) { model.state.first { it.broadcasts.isNotEmpty() && !it.busy } }
+        compose.runOnUiThread { model.prepareBroadcast(model.state.value.broadcasts.single()) }
+        withTimeout(5_000) { model.state.first { it.destination != null && !it.busy } }
+        compose.runOnUiThread { model.activateBroadcast() }
+        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+        compose.runOnUiThread { model.goLive({ "Recording unavailable" }) }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+        var recordings = 0
+        compose.runOnUiThread { model.goLive({ recordings++; null }) }
+        withTimeout(5_000) { model.state.first { it.liveRequested && !it.busy } }
+        assertEquals(1, recordings)
+        assertEquals("live", requests.last().url.queryParameter("broadcastStatus"))
+        var stopped = 0
+        compose.runOnUiThread { model.finishActiveBroadcast { stopped++ } }
+        withTimeout(5_000) { model.state.first { it.activeBroadcast == null && !it.busy } }
+        assertEquals(1, stopped)
+        assertEquals("complete", requests.last().url.queryParameter("broadcastStatus"))
     }
 
     @Test fun youtubeSetupDisplaysSafeEntryAndCapturesActualComponent() {

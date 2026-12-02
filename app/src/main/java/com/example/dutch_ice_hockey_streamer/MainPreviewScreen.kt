@@ -348,7 +348,8 @@ internal fun StopStreamConfirmation(
 fun MainPreviewScreen(
     viewModel: StreamingViewModel,
     onNavigateSettings: () -> Unit,
-    onToggleStreaming: () -> Unit = viewModel::toggleStreaming
+    onToggleStreaming: () -> Unit = viewModel::toggleStreaming,
+    onStopStreaming: () -> Unit = viewModel::stopStreamingAndRecording
 ) {
     val context = LocalContext.current
     val hockeyViewModel: HockeyDiscoveryViewModel = viewModel()
@@ -370,7 +371,7 @@ fun MainPreviewScreen(
             isRecording = isRecording,
             onConfirm = {
                 confirmStopStream = false
-                viewModel.stopStreamingAndRecording()
+                onStopStreaming()
             },
             onDismiss = { confirmStopStream = false }
         )

@@ -43,8 +43,9 @@ This requires Android Studio or the Android SDK, with a compatible JDK and an An
 1. New installs open a setup wizard: **YouTube → HockeyData → Branding → Review**. Every step can be skipped. Saved steps survive a restart; unsaved credential edits are not retained. Existing installs continue to the preview without overwriting their settings. Open **Settings → Setup wizard** to run setup again.
 2. For YouTube, authorize through Google and explicitly confirm the returned channel. Linking never starts broadcasting. Alternatively, open **Settings → Connections**, add your platform's RTMP URL and stream key, and select that connection to use manual RTMP.
 3. Grant camera and microphone permissions when entering the preview. Check your camera and audio. Video, audio, website/social overlays, music, and recording controls remain in Settings.
-4. With YouTube selected, **Start stream** asks you to choose and confirm an active hockey game, then opens a broadcast picker. Use **Choose game** to browse, prepare and start a game; return to confirm it. To switch games, end the active game in HockeyData settings first. Reconnect/confirm your channel, then load an upcoming broadcast or create one. New broadcasts default to **Unlisted** (anyone with the link can watch), require an audience choice, and use auto-start/auto-stop. Use **Private** for confidential tests.
-5. Select a broadcast and review its channel, title, and visibility before confirming video transmission. Auto-start broadcasts may go live immediately when video arrives. Existing broadcasts with auto-start disabled must be started in YouTube Studio. Stopping a connected stream requires confirmation and also stops any local recording. Stopping transmission does not guarantee that an existing broadcast has ended; confirm in Studio.
+4. With YouTube selected, **Start stream** asks you to choose and confirm an active hockey game, then opens a broadcast picker. Use **Choose game** to browse, prepare and start a game; return to confirm it. To switch games, end the active game in HockeyData settings first. Reconnect/confirm your channel, then create a broadcast. New broadcasts default to **Unlisted** (anyone with the link can watch), require an audience choice, and have auto-start and auto-stop disabled. Use **Private** for confidential tests.
+5. Select the broadcast and review its channel, title, and visibility before sending video. The app rejects existing broadcasts with auto-start enabled or a YouTube monitor enabled. The local camera preview remains available while video is sent; it is not YouTube's monitor preview. When YouTube has received the stream, choose **Go live and record** and confirm. The app starts recording and requests the live transition; check YouTube Studio for the broadcast's actual status. A failed or interrupted request may still have succeeded, so check Studio before taking further action.
+6. Confirm **Stop stream** to request completion on YouTube and stop local video and recording. If YouTube cannot be reached, an option stops locally, but does not end the broadcast on YouTube; end it in Studio. If the app is stopped or loses its connection, verify the broadcast in Studio.
 
 With a hockey game prepared/selected, new broadcasts prefill an editable
 `🏒Home Team vs Away Team🏒` title and description with teams, available competition,
@@ -86,8 +87,10 @@ graphics, streaming/recording/replay/music actions, and application diagnostics
 and errors. Backend event changes are logged when observed; their timestamps
 are refresh/observation times, not the exact wall-clock times of those events.
 Entries during a connected stream also include `stream=HH:MM:SS`.
-That elapsed time starts at each successful connection; align it with the actual
-YouTube video start (and account for reconnects) before using it as a chapter timestamp.
+For manual RTMP this starts at each successful connection. For a managed YouTube
+broadcast it starts when YouTube accepts the live-transition request, which is
+an approximation rather than the actual video start. Account for delays and
+reconnects before using the entries as chapter timestamps.
 The phone's wall clock must be correct; logging does not synchronize it.
 
 Logs are stored privately on the device, excluded from backup, and are not uploaded

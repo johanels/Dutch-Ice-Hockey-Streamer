@@ -166,10 +166,15 @@ class StreamingViewModel @JvmOverloads constructor(
     /** Stream lifecycle events; internal so device tests can drive the real streaming state. */
     internal val streamEvents: LiveStreamController.Listener = object : LiveStreamController.Listener {
         override fun onStreamConnected() {
-            Log.streamConnected()
+            if (activeConnectionTitle == "YouTube") {
+                Log.i(TAG, "YouTube ingestion connected; broadcast has not necessarily started")
+            } else {
+                Log.streamConnected()
+            }
             _isStreamConnecting.value = false
             _isStreaming.value = true
-            _streamStatus.value = "Live: $activeConnectionTitle"
+            _streamStatus.value = if (activeConnectionTitle == "YouTube")
+                "Connected to YouTube (check broadcast status)" else "Live: $activeConnectionTitle"
         }
 
         override fun onStreamFailed(reason: String) = reportStreamError(reason)
@@ -460,23 +465,35 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     fun stopStreamingAndRecording() {
-        if (!_isStreaming.value) return
-        liveStream.stopStream()
-        Log.streamStopped()
-        resetStreamState("Idle")
+        if (_isStreaming.value || _isStreamConnecting.value) {
+            liveStream.stopStream()
+            Log.streamStopped()
+            resetStreamState("Idle")
+        }
         if (_isRecording.value) stopRecording()
     }
 
-    fun startYouTubeStream(destination: com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination) {
+    fun startYouTubeStream(destination: com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination): Boolean {
         if (_isStreaming.value || _isStreamConnecting.value) {
             _messages.tryEmit("Stop the current stream before starting another broadcast.")
-            return
+            return false
         }
         if (settings.value.codec != "H264") {
             _messages.tryEmit("Select H.264 in Video settings before streaming to YouTube.")
-            return
+            return false
         }
         startConnection(RtmpConnection("youtube", "YouTube", destination.url, destination.key))
+        return _isStreamConnecting.value
+    }
+
+    fun startRecordingForGoLive(): String? {
+        if (!_isStreaming.value) return "The YouTube video connection is not active."
+        return if (_isRecording.value) null else startRecording()
+    }
+
+    fun onYouTubeLiveRequested() {
+        Log.streamConnected()
+        Log.i(TAG, "YouTube live transition accepted; logged elapsed time is approximate")
     }
 
     private fun startConnection(connection: RtmpConnection) {

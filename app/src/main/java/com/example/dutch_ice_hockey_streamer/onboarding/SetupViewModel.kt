@@ -19,6 +19,8 @@ data class SetupState(
     val broadcasts: List<YouTubeBroadcast> = emptyList(),
     val broadcast: YouTubeBroadcast? = null,
     val destination: YouTubeDestination? = null,
+    val activeBroadcast: YouTubeBroadcast? = null,
+    val liveRequested: Boolean = false,
     val authorized: Boolean = false
 )
 
@@ -138,7 +140,8 @@ class SetupViewModel @JvmOverloads constructor(
     }
 
     fun createBroadcast(title: String, privacy: String, madeForKids: Boolean, description: String = "") = work {
-        val broadcast = youtube.create(checkedToken(), title.trim(), privacy, madeForKids, description.trim())
+        val broadcast = youtube.create(checkedToken(), title.trim(), privacy, madeForKids, description.trim(),
+            previewBeforeLive = true)
         _state.value = _state.value.copy(broadcasts = listOf(broadcast) + _state.value.broadcasts,
             broadcast = null, destination = null)
     }
@@ -149,12 +152,48 @@ class SetupViewModel @JvmOverloads constructor(
         // Re-read before confirmation: visibility/binding may have changed in YouTube Studio.
         val fresh = youtube.broadcasts(token).firstOrNull { it.id == broadcast.id }
             ?: throw YouTubeException("This broadcast is no longer upcoming. Refresh and choose another.")
+        fresh.requireLocalPreview()
         val streamId = fresh.streamId.ifBlank {
             pendingStreams[fresh.id] ?: youtube.createStream(token).also { pendingStreams[fresh.id] = it }
         }
         if (fresh.streamId.isBlank()) youtube.bind(token, fresh.id, streamId)
         val destination = youtube.destination(token, streamId)
-        _state.value = _state.value.copy(broadcast = fresh, destination = destination)
+        _state.value = _state.value.copy(broadcast = fresh.copy(streamId = streamId), destination = destination)
+    }
+
+    fun activateBroadcast() {
+        val broadcast = _state.value.broadcast ?: return
+        _state.value = _state.value.copy(activeBroadcast = broadcast, liveRequested = false,
+            broadcast = null, destination = null)
+    }
+
+    fun forgetActiveBroadcast() {
+        _state.value = _state.value.copy(activeBroadcast = null, liveRequested = false)
+    }
+
+    fun goLive(startRecording: () -> String?, onLiveRequested: () -> Unit = {}) = work {
+        val broadcast = _state.value.activeBroadcast
+            ?: throw YouTubeException("No YouTube broadcast is ready.")
+        val accessToken = checkedToken()
+        if (youtube.streamStatus(accessToken, broadcast.streamId) != "active") {
+            throw YouTubeException("YouTube has not received an active stream yet. Wait and retry.")
+        }
+        startRecording()?.let { throw YouTubeException("Cannot go live: $it") }
+        _state.value = _state.value.copy(liveRequested = true)
+        try {
+            youtube.transition(accessToken, broadcast.id, broadcast.streamId, YouTubeTransition.LIVE)
+            onLiveRequested()
+        } catch (e: YouTubeException) {
+            throw YouTubeException("${e.message} Recording continues. Check YouTube Studio before retrying: the broadcast may already be live.")
+        }
+    }
+
+    fun finishActiveBroadcast(onFinished: () -> Unit) = work {
+        val broadcast = _state.value.activeBroadcast
+            ?: throw YouTubeException("No YouTube broadcast is active.")
+        youtube.transition(checkedToken(), broadcast.id, broadcast.streamId, YouTubeTransition.COMPLETE)
+        onFinished()
+        forgetActiveBroadcast()
     }
 
     fun clearBroadcast() {
