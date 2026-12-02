@@ -19,6 +19,8 @@ import com.google.android.gms.common.api.Scope
 import com.google.android.gms.common.api.ApiException
 import com.example.dutch_ice_hockey_streamer.youtube.YOUTUBE_SCOPE
 import com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination
+import com.example.dutch_ice_hockey_streamer.youtube.HockeyBroadcastDetails
+import com.example.dutch_ice_hockey_streamer.youtube.youtubeText
 
 @Composable
 fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
@@ -91,13 +93,15 @@ fun YouTubeBroadcastScreen(
     model: SetupViewModel,
     authorize: () -> Unit,
     onBack: () -> Unit,
-    onStart: (YouTubeDestination) -> Unit
+    onStart: (YouTubeDestination) -> Unit,
+    gameDetails: HockeyBroadcastDetails? = null
 ) {
     val state by model.state.collectAsState()
-    var title by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable(gameDetails?.gameId) { mutableStateOf(gameDetails?.title.orEmpty()) }
+    var description by rememberSaveable(gameDetails?.gameId) { mutableStateOf(gameDetails?.description.orEmpty()) }
     var privacy by rememberSaveable { mutableStateOf("unlisted") }
     var kids by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    var createConfirmed by rememberSaveable { mutableStateOf(false) }
+    var createConfirmed by rememberSaveable(gameDetails?.gameId) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
         .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -111,8 +115,12 @@ fun YouTubeBroadcastScreen(
             Text("Load / refresh upcoming broadcasts")
         }
         Text("Create a broadcast", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(value = title, onValueChange = { title = it.take(100); createConfirmed = false },
+        if (gameDetails != null) Text("Prefilled from your selected hockey game. Review and edit before creating.")
+        OutlinedTextField(value = title, onValueChange = { title = it.youtubeText(100); createConfirmed = false },
             label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = description,
+            onValueChange = { description = it.youtubeText(5000); createConfirmed = false },
+            label = { Text("Description") }, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf("private", "unlisted", "public").forEach { value ->
                 FilterChip(selected = privacy == value, onClick = { privacy = value; createConfirmed = false },
@@ -133,7 +141,7 @@ fun YouTubeBroadcastScreen(
                 modifier = Modifier.weight(1f).padding(top = 12.dp))
         }
         Button(enabled = !state.busy && state.authorized && title.isNotBlank() && kids != null && createConfirmed,
-            onClick = { model.createBroadcast(title, privacy, kids == true); createConfirmed = false }) {
+            onClick = { model.createBroadcast(title, privacy, kids == true, description); createConfirmed = false }) {
             Text("Create broadcast")
         }
         state.broadcasts.forEach { broadcast ->

@@ -137,8 +137,8 @@ class SetupViewModel @JvmOverloads constructor(
         _state.value = _state.value.copy(broadcasts = broadcasts, broadcast = null, destination = null)
     }
 
-    fun createBroadcast(title: String, privacy: String, madeForKids: Boolean) = work {
-        val broadcast = youtube.create(checkedToken(), title.trim(), privacy, madeForKids)
+    fun createBroadcast(title: String, privacy: String, madeForKids: Boolean, description: String = "") = work {
+        val broadcast = youtube.create(checkedToken(), title.trim(), privacy, madeForKids, description.trim())
         _state.value = _state.value.copy(broadcasts = listOf(broadcast) + _state.value.broadcasts,
             broadcast = null, destination = null)
     }

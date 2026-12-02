@@ -25,7 +25,8 @@ data class HockeyPreparedGame(
     val homeTeam: JSONObject,
     val awayTeam: JSONObject,
     val media: Map<String, String> = emptyMap(),
-    val mediaCacheKey: String? = null
+    val mediaCacheKey: String? = null,
+    val competition: HockeyPreference? = null
 )
 
 /**

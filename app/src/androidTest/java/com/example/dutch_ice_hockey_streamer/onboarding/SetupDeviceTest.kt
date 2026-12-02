@@ -17,6 +17,10 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -257,5 +261,53 @@ class SetupDeviceTest {
         }
         assertTrue("Keyboard must actually be visible for this check", imeInset > 0)
         assertTrue("Create button must remain above the keyboard", button.bottom <= rootBounds.bottom - imeInset)
+    }
+
+    @Test fun selectedGamePrefillsEditableDetailsAndPreservesEditsAcrossRestoration() {
+        val model = model()
+        val details = mutableStateOf(HockeyBroadcastDetails("game", "🏒Home vs Away🏒",
+            "Home vs Away\n\nLeague: Sample league\nScheduled: 2026-12-02 19:30 CET +01:00\nVenue: Sample rink"))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            MaterialTheme {
+                Surface {
+                    YouTubeBroadcastScreen(model, authorize = {}, onBack = {}, onStart = {}, gameDetails = details.value)
+                }
+            }
+        }
+        compose.onNodeWithText("Title").assertTextContains("🏒Home vs Away🏒")
+        compose.onNodeWithText("Description").performScrollTo().assertTextContains("Venue: Sample rink", substring = true)
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        File(instrumentation.targetContext.cacheDir, "broadcast-game-details.png").outputStream().use {
+            assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        compose.onNodeWithText("Title").performScrollTo().performTextReplacement("Edited match title")
+        compose.onNodeWithText("Description").performScrollTo().performTextReplacement("Edited match details")
+        compose.runOnIdle { details.value = details.value.copy(description = "Refreshed data must not overwrite edits") }
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Title").assertTextContains("Edited match title")
+        compose.onNodeWithText("Description").assertTextContains("Edited match details")
+        compose.runOnIdle {
+            details.value = HockeyBroadcastDetails("next-game", "🏒Next vs Opponent🏒", "Next game details")
+        }
+        compose.onNodeWithText("Title").assertTextContains("🏒Next vs Opponent🏒")
+        compose.onNodeWithText("Description").assertTextContains("Next game details")
+    }
+
+    @Test fun preparedCompetitionSurvivesRestartWithoutUsingUnrelatedPreferences() = runBlocking {
+        val competition = HockeyPreference(HockeyChoice("l", "League"), HockeyChoice("s", "Season"), HockeyChoice("d", "Division"))
+        val game = HockeyScheduleGame("game", "d", "h", "a", "Home", "Away",
+            null, null, null, null, true, true)
+        val prepared = HockeyPreparedGame(game, org.json.JSONObject(), org.json.JSONObject(), org.json.JSONObject(),
+            competition = competition)
+        val store = HockeySessionStore(context)
+        store.save(prepared, null)
+        val restored = store.load()!!.prepared
+        assertEquals(competition, restored.competition)
+        val description = HockeyDiscoveryState(prepared = restored).broadcastDetails()!!.description
+        assertTrue(description.contains("Season: Season"))
+        assertTrue(description.contains("Division: Division"))
+        store.save(prepared.copy(competition = null), null)
+        assertNull(store.load()!!.prepared.competition)
     }
 }

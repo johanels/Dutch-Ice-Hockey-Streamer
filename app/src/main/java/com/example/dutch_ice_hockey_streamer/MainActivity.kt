@@ -37,6 +37,8 @@ import com.example.dutch_ice_hockey_streamer.StreamingViewModel
 import com.example.dutch_ice_hockey_streamer.submenus.*
 import com.example.dutch_ice_hockey_streamer.ui.theme.WhoElsStreamerTheme
 import com.example.dutch_ice_hockey_streamer.onboarding.*
+import com.example.dutch_ice_hockey_streamer.youtube.broadcastDetails
+import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 
 class MainActivity : ComponentActivity() {
     private val viewModel: StreamingViewModel by viewModels()
@@ -157,12 +159,16 @@ class MainActivity : ComponentActivity() {
                                                 usePlatformDefaultWidth = false, dismissOnClickOutside = false)
                                         ) {
                                             Surface(Modifier.fillMaxSize()) {
+                                                val hockey: HockeyDiscoveryViewModel =
+                                                    androidx.lifecycle.viewmodel.compose.viewModel()
+                                                val hockeyState by hockey.state.collectAsState()
                                                 YouTubeBroadcastScreen(setup, authorizeYouTube,
                                                     onBack = { setup.clearBroadcast(); currentScreen = "preview" },
                                                     onStart = { destination ->
                                                         currentScreen = "preview"
                                                         viewModel.startYouTubeStream(destination)
-                                                    })
+                                                    },
+                                                    gameDetails = hockeyState.broadcastDetails())
                                             }
                                         }
                                     }

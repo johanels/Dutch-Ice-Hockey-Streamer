@@ -44,13 +44,32 @@ class YouTubeClientTest {
     }
 
     @Test fun createRequiresAudienceAndSendsExplicitVisibility() = runBlocking {
-        client(200 to broadcast()).create("token", "Hockey", "unlisted", false)
+        client(200 to broadcast()).create("token", "Hockey", "unlisted", false, "Match details")
         val body = JSONObject(Buffer().also { requests.single().body!!.writeTo(it) }.readUtf8())
         assertEquals("POST", requests.single().method)
+        assertEquals("Match details", body.getJSONObject("snippet").getString("description"))
         assertEquals("unlisted", body.getJSONObject("status").getString("privacyStatus"))
         assertFalse(body.getJSONObject("status").getBoolean("selfDeclaredMadeForKids"))
         assertTrue(body.getJSONObject("contentDetails").getBoolean("enableAutoStart"))
         assertTrue(body.getJSONObject("contentDetails").getBoolean("enableAutoStop"))
+    }
+
+    @Test fun descriptionsRespectTheLimitAndDefaultToEmptyForManualCallers() = runBlocking {
+        client(200 to broadcast()).create("token", "Hockey", "private", false)
+        val manual = JSONObject(Buffer().also { requests.single().body!!.writeTo(it) }.readUtf8())
+        assertEquals("", manual.getJSONObject("snippet").getString("description"))
+        requests.clear()
+        client(200 to broadcast()).create("token", "Hockey", "private", false, "x".repeat(5000))
+        val full = JSONObject(Buffer().also { requests.single().body!!.writeTo(it) }.readUtf8())
+        assertEquals(5000, full.getJSONObject("snippet").getString("description").length)
+        requests.clear()
+        for (invalid in listOf("x".repeat(5001), "<unsupported>")) {
+            try {
+                client().create("token", "Hockey", "private", false, invalid)
+                fail("Invalid descriptions must not be sent")
+            } catch (_: IllegalArgumentException) { }
+        }
+        assertTrue(requests.isEmpty())
     }
 
     @Test fun prepareStreamBindsAndUsesSecureIngestion() = runBlocking {

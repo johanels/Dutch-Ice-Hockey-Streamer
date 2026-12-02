@@ -413,8 +413,14 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             }
             throw HockeyDataException("Team and lineup data are frozen for this game.")
         }
+        val selected = _state.value
+        val competition = if (selected.division?.id == game.divisionId && selected.league != null && selected.season != null)
+            HockeyPreference(selected.league, selected.season, selected.division)
+        else selected.prepared?.takeIf { it.game.id == game.id }?.competition
         discovery.prepareGame(credentials, game, refresh).also { result ->
-            _state.update { it.copy(prepared = result.value) }
+            _state.update {
+                it.copy(prepared = result.value.copy(competition = competition))
+            }
         }
     }
 

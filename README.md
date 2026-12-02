@@ -46,6 +46,13 @@ This requires Android Studio or the Android SDK, with a compatible JDK and an An
 4. With YouTube selected, **Start stream** opens a broadcast picker. Reconnect/confirm your channel, then load an upcoming broadcast or create one. New broadcasts default to **Unlisted** (anyone with the link can watch), require an audience choice, and use auto-start/auto-stop. Use **Private** for confidential tests.
 5. Select a broadcast and review its channel, title, and visibility before confirming video transmission. Auto-start broadcasts may go live immediately when video arrives. Existing broadcasts with auto-start disabled must be started in YouTube Studio. Stopping transmission does not guarantee that an existing broadcast has ended; confirm in Studio.
 
+With a hockey game prepared/selected, new broadcasts prefill an editable
+`🏒Home Team vs Away Team🏒` title and description with teams, available competition,
+scheduled local time/timezone, venue, and broadcaster. Review before creating.
+Lineups, credentials, internal IDs and raw HockeyData responses are excluded.
+Existing YouTube broadcasts are not renamed or overwritten. Without a selected
+game, title and description remain manual.
+
 The preview waits for camera and microphone permission before initializing capture.
 If access is denied, use **Allow camera and microphone**, or **Open App settings**
 if Android no longer offers the prompt. Approval opens the preview immediately;

@@ -63,10 +63,16 @@ class YouTubeClient(
         return result
     }
 
-    suspend fun create(token: String, title: String, privacy: String, madeForKids: Boolean): YouTubeBroadcast {
-        require(title.isNotBlank() && title.length <= 100)
+    suspend fun create(token: String, title: String, privacy: String, madeForKids: Boolean, description: String = ""): YouTubeBroadcast {
+        require(title.isNotBlank() && title.length <= 100 && '<' !in title && '>' !in title) {
+            "Use a title of 1–100 characters without angle brackets."
+        }
+        require(description.length <= 5000 && '<' !in description && '>' !in description) {
+            "Use a description of at most 5,000 characters without angle brackets."
+        }
         require(privacy in listOf("private", "unlisted", "public"))
         val json = JSONObject().put("snippet", JSONObject().put("title", title)
+            .put("description", description)
             .put("scheduledStartTime", Instant.now().plusSeconds(60).toString()))
             .put("status", JSONObject().put("privacyStatus", privacy).put("selfDeclaredMadeForKids", madeForKids))
             .put("contentDetails", JSONObject().put("enableAutoStart", true).put("enableAutoStop", true)

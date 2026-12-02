@@ -177,6 +177,15 @@ do not blindly retry mutating requests or silently delete user-owned resources.
 Google account/Brand-channel selection, channel eligibility and real RTMPS streaming
 remain live-account qualification gates, not established by fake HTTP tests.
 
+New-broadcast title/description may prefill from the prepared hockey game, but
+remain editable and require confirmation. Only publish teams, captured competition,
+scheduled time/timezone or explicit TBD, venue and broadcaster. Never serialize
+raw API responses, internal IDs, credentials or rosters into public metadata.
+Competition is captured with preparation and persisted in the session; legacy
+snapshots omit unavailable competition rather than borrow unrelated preferences.
+Preserve draft edits for the same game across recomposition/restoration; selecting
+a different game resets the prefill. Existing YouTube events remain unchanged.
+
 New dependency provenance: `com.google.android.gms:play-services-auth` from Google
 Maven, used for supported native Google API authorization rather than a custom OAuth
 implementation. Its published POM declares the Android Software Development Kit

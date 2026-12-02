@@ -9,21 +9,29 @@ import java.io.File
 
 data class HockeyPreference(val league: HockeyChoice, val season: HockeyChoice, val division: HockeyChoice)
 
+internal fun HockeyPreference.toJson(): JSONObject {
+    fun choice(value: HockeyChoice) = JSONObject().put("id", value.id).put("name", value.name)
+    return JSONObject().put("version", 1).put("league", choice(league))
+        .put("season", choice(season)).put("division", choice(division))
+}
+
+internal fun hockeyPreferenceFromJson(json: JSONObject): HockeyPreference {
+    require(json.getInt("version") == 1)
+    fun choice(key: String) = json.getJSONObject(key).let { HockeyChoice(it.getString("id"), it.getString("name")) }
+    return HockeyPreference(choice("league"), choice("season"), choice("division"))
+}
+
 class HockeyPreferenceStore(context: Context) {
     private val file = AtomicFile(File(context.noBackupFilesDir, "hockey_preference.json"))
 
     suspend fun load(): HockeyPreference? = withContext(Dispatchers.IO) {
         if (!file.baseFile.exists()) return@withContext null
         val json = JSONObject(file.readFully().toString(Charsets.UTF_8))
-        require(json.getInt("version") == 1)
-        fun choice(key: String) = json.getJSONObject(key).let { HockeyChoice(it.getString("id"), it.getString("name")) }
-        HockeyPreference(choice("league"), choice("season"), choice("division"))
+        hockeyPreferenceFromJson(json)
     }
 
     suspend fun save(preference: HockeyPreference) = withContext(Dispatchers.IO) {
-        fun choice(value: HockeyChoice) = JSONObject().put("id", value.id).put("name", value.name)
-        val json = JSONObject().put("version", 1).put("league", choice(preference.league))
-            .put("season", choice(preference.season)).put("division", choice(preference.division))
+        val json = preference.toJson()
         val output = file.startWrite()
         try {
             output.write(json.toString().toByteArray(Charsets.UTF_8))
