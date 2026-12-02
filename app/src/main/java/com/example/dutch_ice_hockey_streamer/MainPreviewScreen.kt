@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -257,6 +258,16 @@ internal fun screenshotButtonDescription(phase: ScreenshotPhase?): String = when
     ScreenshotPhase.UPLOAD_FAILED -> "Take screenshot, saved locally, upload failed"
 }
 
+internal fun cameraRailActionHeight(availableHeight: Dp, hasActiveGame: Boolean): Dp {
+    val rowCount = if (hasActiveGame) 7 else 5
+    val spacing = if (hasActiveGame) 50.dp else 40.dp
+    val fittingHeight = (availableHeight - spacing) / rowCount
+    val pinnedHeightLimit = ((availableHeight - 24.dp) / 3).coerceAtLeast(0.dp)
+    return fittingHeight.coerceAtLeast(26.dp).coerceAtMost(pinnedHeightLimit)
+}
+
+private val LocalCameraRailActionHeight = staticCompositionLocalOf { 26.dp }
+
 @Composable
 private fun CameraRailAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector?,
@@ -273,7 +284,7 @@ private fun CameraRailAction(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(26.dp),
+        modifier = modifier.height(LocalCameraRailActionHeight.current),
         shape = RoundedCornerShape(7.dp),
         color = when {
             background != null -> background
@@ -1037,226 +1048,234 @@ fun MainPreviewScreen(
                     hockeyState.persistenceWarning, hockeyViewModel::retrySaveGame)
             }
 
-            Column(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxHeight()
                     .width(124.dp)
                     .background(Color(0xFF0B111A))
                     .border(1.dp, Color(0xFF1B2734))
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
             ) {
-                // Keep the primary actions together so the remaining rail height is available
-                // for replay, hockey and other operator controls.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                CompositionLocalProvider(
+                    LocalCameraRailActionHeight provides cameraRailActionHeight(maxHeight, hockeyState.activeGame != null)
                 ) {
-                    CameraRailAction(
-                        Icons.Default.Cameraswitch,
-                        "Switch camera",
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val options = cameraOptions
-                            val switchOptions = options.switchableOptions()
-                            if (switchOptions.size > 1) {
-                                val current = options.resolve(appSettings.cameraId, appSettings.cameraLens)
-                                val currentIndex = switchOptions.indexOfFirst { it.key == current?.key }
-                                val anchorIndex = currentIndex.takeIf { it >= 0 }
-                                    ?: switchOptions.indexOfFirst {
-                                        it.logicalId == current?.logicalId &&
-                                            it.focalLength35mm in 18..40
-                                    }
-                                val next = switchOptions[
-                                    ((anchorIndex + 1).coerceAtLeast(0)) % switchOptions.size
-                                ]
-                                viewModel.updateCamera(next.key, next.lensFacing)
-                                Toast.makeText(context, next.label, Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
-                    CameraRailAction(
-                        Icons.Default.Settings,
-                        "Settings",
-                        modifier = Modifier.weight(1f),
-                        onClick = onNavigateSettings
-                    )
-                    CameraRailAction(
-                        if (streamActive) Icons.Default.Stop else Icons.Default.PlayArrow,
-                        if (isStreaming) "Stop stream" else if (isStreamConnecting) "Cancel connecting" else "Start stream",
-                        modifier = Modifier.weight(1f),
-                        selected = isStreamConnecting,
-                        alert = isStreaming,
-                        onClick = onToggleStreaming
-                    )
-                    CameraRailAction(
-                        null,
-                        if (isRecording) "Stop recording" else "Start recording",
-                        modifier = Modifier.weight(1f),
-                        alert = isRecording,
-                        emoji = "📼",
-                        onClick = { viewModel.toggleRecording() }
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                // Audio controls share the row directly below the primary actions.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    CameraRailAction(
-                        Icons.Default.SkipPrevious,
-                        "Restart or previous track",
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.skipToPreviousTrack() }
-                    )
-                    CameraRailAction(
-                        if (musicState.playing) Icons.Default.Pause else Icons.Default.MusicNote,
-                        if (musicState.playing) "Pause music" else "Play music",
-                        modifier = Modifier.weight(1f),
-                        selected = musicState.playing,
-                        onClick = {
-                            when {
-                                !musicState.active -> Toast.makeText(
-                                    context,
-                                    "Mute the microphone to play music",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                musicState.trackCount == 0 -> Toast.makeText(
-                                    context,
-                                    musicState.error ?: "No music found in ${appSettings.musicFolderName}",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                                else -> viewModel.toggleMusicPlayback()
-                            }
-                        }
-                    )
-                    CameraRailAction(
-                        Icons.Default.SkipNext,
-                        "Next track",
-                        modifier = Modifier.weight(1f),
-                        onClick = { viewModel.skipToNextTrack() }
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
-                ) {
-                    if (hockeyState.activeGame != null) {
-                        Spacer(Modifier.height(5.dp))
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CameraRailAction(Icons.Default.Layers, "Hockey graphic",
-                                modifier = Modifier.weight(1f),
-                                selected = hockeyState.graphic != null,
-                                onClick = { hockeyDialog = HockeyOperatorDialog.OVERLAY })
-                            CameraRailAction(Icons.Default.Add, "Adjust score",
-                                modifier = Modifier.weight(1f),
-                                onClick = { hockeyDialog = HockeyOperatorDialog.SCORE })
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            CameraRailAction(Icons.Default.AccessTime, "Correct clock or period",
-                                modifier = Modifier.weight(1f),
-                                onClick = { hockeyDialog = HockeyOperatorDialog.CLOCK })
-                            CameraRailAction(Icons.Default.Warning, "Manage penalties",
-                                modifier = Modifier.weight(1f),
-                                onClick = { hockeyDialog = HockeyOperatorDialog.PENALTIES })
-                        }
-                        Spacer(Modifier.height(5.dp))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        CameraRailAction(
-                            if (replayPlaying) Icons.Default.LiveTv else Icons.Default.History,
-                            if (replayPlaying) "Return to live" else
-                                (if (localReplay.enabled) "Stop local replay buffer" else "Start local replay buffer") +
-                                    ". ${localReplay.error ?: localReplay.message}",
-                            modifier = Modifier.weight(1f),
-                            background = if (replayPlaying) replayErrorColor else bufferColor,
-                            onClick = {
-                                if (replayPlaying) viewModel.returnToLive() else viewModel.toggleLocalReplayBuffer()
-                            }
-                        )
-                        CameraRailAction(
-                            Icons.Default.Save,
-                            "Save last 10 seconds locally. ${localReplay.error ?: localReplay.message}",
-                            modifier = Modifier.weight(1f),
-                            enabled = localReplay.ready,
-                            background = saveColor,
-                            onClick = { viewModel.saveLocalReplay() }
-                        )
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        repeat(3) { index ->
-                            val replay = savedReplays.getOrNull(index)
-                            val playing = replayPlaying && replay?.captureId == selectedReplayId
+                        // Keep the primary actions together so the remaining rail height is available
+                        // for replay, hockey and other operator controls.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             CameraRailAction(
-                                icon = null,
-                                contentDescription = "Play saved replay ${index + 1}" +
-                                    if (replay == null) ". Empty slot" else if (playing) ". Playing" else "",
+                                Icons.Default.Cameraswitch,
+                                "Switch camera",
                                 modifier = Modifier.weight(1f),
-                                label = "${index + 1}",
-                                background = when {
-                                    playing -> replayErrorColor
-                                    replay == null -> replayOffColor
-                                    localReplay.preparing -> replayBusyColor
-                                    else -> replayReadyColor
-                                },
-                                enabled = replay != null && !replayPlaying && !localReplay.preparing,
                                 onClick = {
-                                    replay?.let {
-                                        selectedReplayId = it.captureId
-                                        viewModel.playSavedReplay(it.captureId)
+                                    val options = cameraOptions
+                                    val switchOptions = options.switchableOptions()
+                                    if (switchOptions.size > 1) {
+                                        val current = options.resolve(appSettings.cameraId, appSettings.cameraLens)
+                                        val currentIndex = switchOptions.indexOfFirst { it.key == current?.key }
+                                        val anchorIndex = currentIndex.takeIf { it >= 0 }
+                                            ?: switchOptions.indexOfFirst {
+                                                it.logicalId == current?.logicalId &&
+                                                    it.focalLength35mm in 18..40
+                                            }
+                                        val next = switchOptions[
+                                            ((anchorIndex + 1).coerceAtLeast(0)) % switchOptions.size
+                                        ]
+                                        viewModel.updateCamera(next.key, next.lensFacing)
+                                        Toast.makeText(context, next.label, Toast.LENGTH_SHORT).show()
                                     }
                                 }
                             )
+                            CameraRailAction(
+                                Icons.Default.Settings,
+                                "Settings",
+                                modifier = Modifier.weight(1f),
+                                onClick = onNavigateSettings
+                            )
+                            CameraRailAction(
+                                if (streamActive) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                if (isStreaming) "Stop stream" else if (isStreamConnecting) "Cancel connecting" else "Start stream",
+                                modifier = Modifier.weight(1f),
+                                selected = isStreamConnecting,
+                                alert = isStreaming,
+                                onClick = onToggleStreaming
+                            )
+                            CameraRailAction(
+                                null,
+                                if (isRecording) "Stop recording" else "Start recording",
+                                modifier = Modifier.weight(1f),
+                                alert = isRecording,
+                                emoji = "📼",
+                                onClick = { viewModel.toggleRecording() }
+                            )
                         }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        // Audio controls share the row directly below the primary actions.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CameraRailAction(
+                                Icons.Default.SkipPrevious,
+                                "Restart or previous track",
+                                modifier = Modifier.weight(1f),
+                                onClick = { viewModel.skipToPreviousTrack() }
+                            )
+                            CameraRailAction(
+                                if (musicState.playing) Icons.Default.Pause else Icons.Default.MusicNote,
+                                if (musicState.playing) "Pause music" else "Play music",
+                                modifier = Modifier.weight(1f),
+                                selected = musicState.playing,
+                                onClick = {
+                                    when {
+                                        !musicState.active -> Toast.makeText(
+                                            context,
+                                            "Mute the microphone to play music",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        musicState.trackCount == 0 -> Toast.makeText(
+                                            context,
+                                            musicState.error ?: "No music found in ${appSettings.musicFolderName}",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        else -> viewModel.toggleMusicPlayback()
+                                    }
+                                }
+                            )
+                            CameraRailAction(
+                                Icons.Default.SkipNext,
+                                "Next track",
+                                modifier = Modifier.weight(1f),
+                                onClick = { viewModel.skipToNextTrack() }
+                            )
+                        }
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Column(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
+                        ) {
+                            if (hockeyState.activeGame != null) {
+                                Spacer(Modifier.height(5.dp))
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    CameraRailAction(Icons.Default.Layers, "Hockey graphic",
+                                        modifier = Modifier.weight(1f),
+                                        selected = hockeyState.graphic != null,
+                                        onClick = { hockeyDialog = HockeyOperatorDialog.OVERLAY })
+                                    CameraRailAction(Icons.Default.Add, "Adjust score",
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { hockeyDialog = HockeyOperatorDialog.SCORE })
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    CameraRailAction(Icons.Default.AccessTime, "Correct clock or period",
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { hockeyDialog = HockeyOperatorDialog.CLOCK })
+                                    CameraRailAction(Icons.Default.Warning, "Manage penalties",
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { hockeyDialog = HockeyOperatorDialog.PENALTIES })
+                                }
+                                Spacer(Modifier.height(5.dp))
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                CameraRailAction(
+                                    if (replayPlaying) Icons.Default.LiveTv else Icons.Default.History,
+                                    if (replayPlaying) "Return to live" else
+                                        (if (localReplay.enabled) "Stop local replay buffer" else "Start local replay buffer") +
+                                            ". ${localReplay.error ?: localReplay.message}",
+                                    modifier = Modifier.weight(1f),
+                                    background = if (replayPlaying) replayErrorColor else bufferColor,
+                                    onClick = {
+                                        if (replayPlaying) viewModel.returnToLive() else viewModel.toggleLocalReplayBuffer()
+                                    }
+                                )
+                                CameraRailAction(
+                                    Icons.Default.Save,
+                                    "Save last 10 seconds locally. ${localReplay.error ?: localReplay.message}",
+                                    modifier = Modifier.weight(1f),
+                                    enabled = localReplay.ready,
+                                    background = saveColor,
+                                    onClick = { viewModel.saveLocalReplay() }
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                repeat(3) { index ->
+                                    val replay = savedReplays.getOrNull(index)
+                                    val playing = replayPlaying && replay?.captureId == selectedReplayId
+                                    CameraRailAction(
+                                        icon = null,
+                                        contentDescription = "Play saved replay ${index + 1}" +
+                                            if (replay == null) ". Empty slot" else if (playing) ". Playing" else "",
+                                        modifier = Modifier.weight(1f),
+                                        label = "${index + 1}",
+                                        background = when {
+                                            playing -> replayErrorColor
+                                            replay == null -> replayOffColor
+                                            localReplay.preparing -> replayBusyColor
+                                            else -> replayReadyColor
+                                        },
+                                        enabled = replay != null && !replayPlaying && !localReplay.preparing,
+                                        onClick = {
+                                            replay?.let {
+                                                selectedReplayId = it.captureId
+                                                viewModel.playSavedReplay(it.captureId)
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                        }
+                        Spacer(Modifier.height(8.dp))
+
+                        // Most important operator actions remain pinned at the bottom.
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CameraRailAction(
+                                if (appSettings.audioMuted) Icons.Default.MicOff else Icons.Default.Mic,
+                                if (appSettings.audioMuted) "Unmute audio" else "Mute audio",
+                                modifier = Modifier.weight(1f),
+                                selected = appSettings.audioMuted,
+                                alert = appSettings.audioMuted,
+                                onClick = {
+                                    val muted = !appSettings.audioMuted
+                                    if (hockeyState.graphic != null) hockeyViewModel.operatorClockAction(muted)
+                                    viewModel.updateAudioMuted(muted)
+                                }
+                            )
+                            CameraRailAction(
+                                Icons.Default.PhotoCamera,
+                                screenshotButtonDescription(screenshotPhase),
+                                modifier = Modifier.weight(1f),
+                                background = screenshotPhase?.let(::screenshotPhaseColor),
+                                onClick = { takeScreenshot() }
+                            )
+                        }
+                        HockeyOperatorDialogs(
+                            dialog = hockeyDialog,
+                            state = hockeyState,
+                            viewModel = hockeyViewModel,
+                            onDismiss = { hockeyDialog = null }
+                        )
                     }
-
                 }
-                Spacer(Modifier.height(8.dp))
-
-                // Most important operator actions remain pinned at the bottom.
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    CameraRailAction(
-                        if (appSettings.audioMuted) Icons.Default.MicOff else Icons.Default.Mic,
-                        if (appSettings.audioMuted) "Unmute audio" else "Mute audio",
-                        modifier = Modifier.weight(1f),
-                        selected = appSettings.audioMuted,
-                        alert = appSettings.audioMuted,
-                        onClick = {
-                            val muted = !appSettings.audioMuted
-                            if (hockeyState.graphic != null) hockeyViewModel.operatorClockAction(muted)
-                            viewModel.updateAudioMuted(muted)
-                        }
-                    )
-                    CameraRailAction(
-                        Icons.Default.PhotoCamera,
-                        screenshotButtonDescription(screenshotPhase),
-                        modifier = Modifier.weight(1f),
-                        background = screenshotPhase?.let(::screenshotPhaseColor),
-                        onClick = { takeScreenshot() }
-                    )
-                }
-                HockeyOperatorDialogs(
-                    dialog = hockeyDialog,
-                    state = hockeyState,
-                    viewModel = hockeyViewModel,
-                    onDismiss = { hockeyDialog = null }
-                )
             }
         }
     }
