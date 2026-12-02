@@ -44,29 +44,10 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
     var confirmEndGame by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf("") }
     var referer by remember { mutableStateOf("") }
-    var broadcasterName by remember { mutableStateOf("") }
-    var startMessage by remember { mutableStateOf("") }
-    var standbyMessage by remember { mutableStateOf("While we wait for the game to continue") }
-    var endMessage by remember { mutableStateOf("Thank you for watching") }
-    var scoreboardText by remember { mutableStateOf("") }
-    var brandingLoaded by remember { mutableStateOf(false) }
-    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::importBrandLogo)
-    }
     LaunchedEffect(savedCredentials) {
         savedCredentials?.let {
             apiKey = it.apiKey
             referer = it.referer
-        }
-    }
-    LaunchedEffect(state.branding, state.loading) {
-        if (!state.loading && !brandingLoaded) {
-            broadcasterName = state.branding.broadcasterName
-            startMessage = state.branding.startMessage
-            standbyMessage = state.branding.standbyMessage
-            endMessage = state.branding.endMessage
-            scoreboardText = state.branding.scoreboardText
-            brandingLoaded = true
         }
     }
     if (confirmEndGame && state.activeGame != null) {
@@ -104,57 +85,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
             }
             item(key = "branding") {
                 HockeySectionCard(MaterialTheme.colorScheme.surfaceContainer) {
-                    Text("Broadcaster branding and messages", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = broadcasterName, onValueChange = { broadcasterName = it.take(60) },
-                        label = { Text("Broadcaster name") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = startMessage, onValueChange = { startMessage = it.take(160) },
-                        label = { Text("Start message (blank uses team names)") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = standbyMessage, onValueChange = { standbyMessage = it.take(160) },
-                        label = { Text("Standby message") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = endMessage, onValueChange = { endMessage = it.take(160) },
-                        label = { Text("End message") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = scoreboardText, onValueChange = { scoreboardText = it.take(60) },
-                        label = { Text("Scoreboard text") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Column {
-                        OutlinedButton(enabled = !state.brandingLoading, onClick = {
-                            logoPicker.launch(arrayOf("image/*"))
-                        }) { Text(if (state.branding.broadcasterLogoDataUrl.isBlank()) "Choose broadcaster logo" else "Replace broadcaster logo") }
-                        if (state.branding.broadcasterLogoDataUrl.isNotBlank()) {
-                            OutlinedButton(enabled = !state.brandingLoading, onClick = viewModel::removeBrandLogo) {
-                                Text("Remove logo")
-                            }
-                        }
-                        rememberBroadcasterLogo(state.branding.broadcasterLogoDataUrl)?.let { logo ->
-                            Image(
-                                bitmap = logo,
-                                contentDescription = "Broadcaster logo",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(96.dp)
-                            )
-                        }
-                    }
-                    if (state.brandingLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    OutlinedButton(enabled = !state.loading && !state.brandingLoading, onClick = {
-                        viewModel.saveBranding(com.example.dutch_ice_hockey_streamer.hockey.HockeyBranding(
-                            broadcasterName.trim(), startMessage.trim(), standbyMessage.trim(), endMessage.trim(),
-                            state.branding.broadcasterLogoDataUrl, scoreboardText.trim()
-                        ))
-                    }) { Text("Save branding and messages") }
+                    if (!state.loading) BrandingFields(viewModel)
                 }
             }
             item(key = "browsing", span = { GridItemSpan(maxLineSpan) }) {
@@ -163,6 +94,12 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                     Text("After preparing a game, use the preview controls to manage the clock, score, penalties, and internal graphics. Game data, rosters and available team/player images are cached for offline use.",
                         style = MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.preference?.let { preference ->
+                            OutlinedButton(enabled = state.credentialsReady && !state.loading,
+                                onClick = viewModel::openPreferredSchedule) {
+                                Text("Preferred: ${preference.division.name}")
+                            }
+                        }
                         if (!state.loaded) {
                             Button(enabled = state.credentialsReady && !state.loading,
                                 onClick = { viewModel.openLeagues() }) { Text("Browse leagues") }
@@ -396,7 +333,7 @@ private fun HockeySectionCard(
 }
 
 @Composable
-private fun rememberBroadcasterLogo(dataUrl: String) = remember(dataUrl) {
+internal fun rememberBroadcasterLogo(dataUrl: String) = remember(dataUrl) {
     val encoded = dataUrl.substringAfter("base64,", missingDelimiterValue = "")
     if (encoded.isBlank()) {
         null

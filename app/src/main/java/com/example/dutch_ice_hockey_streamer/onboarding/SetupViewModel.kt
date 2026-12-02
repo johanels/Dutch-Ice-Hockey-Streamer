@@ -1,0 +1,164 @@
+package com.example.dutch_ice_hockey_streamer.onboarding
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.dutch_ice_hockey_streamer.logging.AppLog
+import com.example.dutch_ice_hockey_streamer.youtube.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+data class SetupState(
+    val loaded: Boolean = false,
+    val busy: Boolean = false,
+    val progress: SetupProgress = SetupProgress(),
+    val error: String? = null,
+    val channels: List<YouTubeChannel> = emptyList(),
+    val broadcasts: List<YouTubeBroadcast> = emptyList(),
+    val broadcast: YouTubeBroadcast? = null,
+    val destination: YouTubeDestination? = null,
+    val authorized: Boolean = false
+)
+
+class SetupViewModel @JvmOverloads constructor(
+    application: Application,
+    private val store: SetupStore = SetupStore(application),
+    private val youtube: YouTubeClient = YouTubeClient()
+) : AndroidViewModel(application) {
+    private val _state = MutableStateFlow(SetupState())
+    val state = _state.asStateFlow()
+    private var token: String? = null
+    private val pendingStreams = mutableMapOf<String, String>()
+
+    init { retryLoad() }
+
+    fun retryLoad() = work {
+        val progress = store.load()
+        store.save(progress)
+        _state.value = _state.value.copy(loaded = true, progress = progress)
+    }
+
+    private fun work(action: suspend () -> Unit) {
+        if (_state.value.busy) return
+        _state.value = _state.value.copy(busy = true, error = null)
+        viewModelScope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Authorization failures and arbitrary platform exceptions can contain private account data.
+                AppLog.e("Setup", "Setup operation failed (${e.javaClass.simpleName}); private details omitted")
+                _state.value = _state.value.copy(error = if (e is YouTubeException) e.message
+                    else "Could not complete setup. Check your connection or device storage and retry.")
+            } finally {
+                _state.value = _state.value.copy(busy = false)
+            }
+        }
+    }
+
+    fun navigate(step: Int, onSaved: () -> Unit = {}) = work {
+        persist(_state.value.progress.copy(step = step))
+        onSaved()
+    }
+
+    fun finish(onSaved: () -> Unit) = work {
+        persist(_state.value.progress.copy(completed = true, step = 3))
+        onSaved()
+    }
+
+    fun restart(onSaved: () -> Unit) = navigate(0, onSaved)
+
+    private suspend fun persist(progress: SetupProgress) {
+        store.save(progress)
+        _state.value = _state.value.copy(progress = progress)
+    }
+
+    fun authorizationStarted() {
+        if (_state.value.busy) return
+        token = null
+        _state.value = _state.value.copy(busy = true, authorized = false, error = null,
+            channels = emptyList(), broadcasts = emptyList(), broadcast = null, destination = null)
+    }
+
+    fun authorizationFailed(cancelled: Boolean = false) {
+        token = null
+        AppLog.w("YouTube", if (cancelled) "Authorization cancelled" else "Authorization failed; private details omitted")
+        _state.value = _state.value.copy(busy = false, authorized = false,
+            error = if (cancelled) "Google authorization cancelled. Retry or skip this step."
+            else "Google authorization failed. Check internet access, Google Play services, the Android OAuth package/signing certificate, and test-user access.")
+    }
+
+    fun authorized(accessToken: String?) {
+        _state.value = _state.value.copy(busy = false)
+        if (accessToken.isNullOrBlank()) {
+            authorizationFailed()
+            return
+        }
+        token = accessToken
+        work {
+            val channels = youtube.channels(accessToken)
+            if (channels.isEmpty()) throw YouTubeException("No YouTube channel was returned. Create a channel or choose a different Google account.")
+            _state.value = _state.value.copy(authorized = true, channels = channels)
+        }
+    }
+
+    fun selectChannel(channel: YouTubeChannel) = work {
+        require(channel in _state.value.channels)
+        val changed = channel.id != _state.value.progress.channelId
+        persist(_state.value.progress.copy(channelId = channel.id, channelName = channel.name, useYouTube = true))
+        if (changed) pendingStreams.clear()
+        _state.value = _state.value.copy(broadcasts = emptyList(), broadcast = null, destination = null)
+    }
+
+    fun useYouTube(enabled: Boolean) = work {
+        persist(_state.value.progress.copy(useYouTube = enabled))
+    }
+
+    fun disconnect(onDisconnected: () -> Unit) = work {
+        persist(_state.value.progress.copy(channelId = "", channelName = "", useYouTube = false))
+        token = null
+        pendingStreams.clear()
+        _state.value = _state.value.copy(channels = emptyList(), authorized = false,
+            broadcasts = emptyList(), broadcast = null, destination = null)
+        onDisconnected()
+    }
+
+    private fun checkedToken(): String {
+        if (!_state.value.authorized || _state.value.channels.singleOrNull()?.id != _state.value.progress.channelId) {
+            throw YouTubeException("Reconnect and confirm the saved YouTube channel before continuing.")
+        }
+        return token ?: throw YouTubeException("Reconnect your Google account.")
+    }
+
+    fun loadBroadcasts() = work {
+        val broadcasts = youtube.broadcasts(checkedToken())
+        _state.value = _state.value.copy(broadcasts = broadcasts, broadcast = null, destination = null)
+    }
+
+    fun createBroadcast(title: String, privacy: String, madeForKids: Boolean) = work {
+        val broadcast = youtube.create(checkedToken(), title.trim(), privacy, madeForKids)
+        _state.value = _state.value.copy(broadcasts = listOf(broadcast) + _state.value.broadcasts,
+            broadcast = null, destination = null)
+    }
+
+    fun prepareBroadcast(broadcast: YouTubeBroadcast) = work {
+        val token = checkedToken()
+        _state.value = _state.value.copy(broadcast = null, destination = null)
+        // Re-read before confirmation: visibility/binding may have changed in YouTube Studio.
+        val fresh = youtube.broadcasts(token).firstOrNull { it.id == broadcast.id }
+            ?: throw YouTubeException("This broadcast is no longer upcoming. Refresh and choose another.")
+        val streamId = fresh.streamId.ifBlank {
+            pendingStreams[fresh.id] ?: youtube.createStream(token).also { pendingStreams[fresh.id] = it }
+        }
+        if (fresh.streamId.isBlank()) youtube.bind(token, fresh.id, streamId)
+        val destination = youtube.destination(token, streamId)
+        _state.value = _state.value.copy(broadcast = fresh, destination = destination)
+    }
+
+    fun clearBroadcast() {
+        _state.value = _state.value.copy(broadcast = null, destination = null)
+    }
+}

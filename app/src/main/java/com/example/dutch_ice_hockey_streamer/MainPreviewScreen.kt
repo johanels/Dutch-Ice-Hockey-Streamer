@@ -315,7 +315,8 @@ private fun CameraRailAction(
 @Composable
 fun MainPreviewScreen(
     viewModel: StreamingViewModel,
-    onNavigateSettings: () -> Unit
+    onNavigateSettings: () -> Unit,
+    onToggleStreaming: () -> Unit = viewModel::toggleStreaming
 ) {
     val context = LocalContext.current
     val hockeyViewModel: HockeyDiscoveryViewModel = viewModel()
@@ -1086,7 +1087,7 @@ fun MainPreviewScreen(
                         modifier = Modifier.weight(1f),
                         selected = isStreamConnecting,
                         alert = isStreaming,
-                        onClick = { viewModel.toggleStreaming() }
+                        onClick = onToggleStreaming
                     )
                     CameraRailAction(
                         null,

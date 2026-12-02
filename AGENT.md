@@ -138,8 +138,39 @@ device test checks reopening and retention, not actual process-death recovery.
 It is not connected to encoder callbacks or an asynchronous rotation worker;
 production local replay currently uses the bounded encoded-memory ring above.
 
-The launcher opens `SplashActivity`, which opens `MainActivity` directly. It does not
-show a role chooser or create a receiver/streaming session.
+The launcher is `MainActivity`. New installs enter the optional YouTube/HockeyData/
+Branding wizard; an existing settings DataStore or hockey configuration bypasses
+automatic setup. `SetupStore` snapshots this detection before the streaming owner
+initializes settings. Persist setup before changing navigation, preserve existing
+values, and expose rerun plus YouTube destination controls in Settings. Camera and
+microphone permission requests wait until preview entry. Never start a broadcast
+from account linking, onboarding completion, restoration, or a retry.
+
+YouTube uses Google's Android `AuthorizationClient` and explicit authorized-channel
+confirmation. Reauthorize for broadcast selection; do not persist tokens or fetched
+ingestion keys, log authorization results, or embed OAuth JSON/client secrets.
+Setup/channel metadata and preferred hockey competition are stored in no-backup
+files. Selecting a manual RTMP connection disables the YouTube destination without
+deleting the saved channel. Keep the preview composed beneath broadcast selection
+so confirming transmission does not recreate camera use cases.
+
+Broadcast selection reads upcoming events; creation requires explicit title,
+visibility (Unlisted default), audience selection, and confirmation. Creation sets
+auto-start/auto-stop, while existing broadcasts preserve those settings and require
+Studio controls when auto-start is off. Confirm channel/title/visibility before
+sending any video; stopping ingestion is not proof of broadcast completion.
+In-memory pending stream IDs prevent duplicate stream creation on bind retries
+within that process. Ambiguous failures and process death require checking Studio;
+do not blindly retry mutating requests or silently delete user-owned resources.
+Google account/Brand-channel selection, channel eligibility and real RTMPS streaming
+remain live-account qualification gates, not established by fake HTTP tests.
+
+New dependency provenance: `com.google.android.gms:play-services-auth` from Google
+Maven, used for supported native Google API authorization rather than a custom OAuth
+implementation. Its published POM declares the Android Software Development Kit
+License (https://developer.android.com/studio/terms.html); reviewed the declared
+license and official Android authorization guidance. This integration requires
+Google Play services and introduces no reference-app code or media dependency.
 
 `GpuPipeline` starts independent H.264 and AAC encoders for the local connection. The
 compositor draws the uninterrupted live composite to that encoder before applying any
@@ -376,7 +407,9 @@ Priorities: baseline hardening → session/source/scene foundation → input/out
 ## 9. Regression and qualification checklist
 
 - Build and JVM tests pass; configuration and settings migrations preserve real user data.
-- Launching the app opens the camera directly; back/rotation/resume are safe.
+- New installs show optional setup; existing installs retain direct preview entry.
+  Back/rotation/resume and rerunning setup preserve completed settings and never
+  start broadcasting. Authorization cancellation/revocation must be actionable.
 - Current replay preserves the complete selected 10 seconds of A/V, 20%-width/height live inset, automatic/manual return and gallery saving.
 - A second replay contains only live footage. Replay/extra-encoder/storage failure does not deliberately terminate healthy RTMP.
 - Clock commands occur on microphone-button transitions/overlay changes, never startup restoration; server eligibility and latest-state retry rules remain intact.

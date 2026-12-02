@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.verticalScroll
 import com.example.dutch_ice_hockey_streamer.logging.AppLog
 import com.example.dutch_ice_hockey_streamer.logging.LogsScreen
 import androidx.core.content.ContextCompat
@@ -29,9 +31,11 @@ import com.example.dutch_ice_hockey_streamer.SettingsScreen
 import com.example.dutch_ice_hockey_streamer.StreamingViewModel
 import com.example.dutch_ice_hockey_streamer.submenus.*
 import com.example.dutch_ice_hockey_streamer.ui.theme.WhoElsStreamerTheme
+import com.example.dutch_ice_hockey_streamer.onboarding.*
 
 class MainActivity : ComponentActivity() {
     private val viewModel: StreamingViewModel by viewModels()
+    private val setupModel: SetupViewModel by viewModels()
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -41,18 +45,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Establish upgrade/new-install state before the streaming owner initializes settings.
+        val setup = setupModel
         AppLog.i("Activity", "MainActivity created restored=${savedInstanceState != null}")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-
-        if (!hasRequiredPermissions()) {
-            permissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.CAMERA,
-                    Manifest.permission.RECORD_AUDIO,
-                    Manifest.permission.READ_MEDIA_AUDIO
-                )
-            )
-        }
 
         // Overlay windows on their virtual display are only accepted with an application token, and
         // the token exists as soon as the first layout has added the window.
@@ -64,20 +60,31 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    var currentScreen by rememberSaveable { mutableStateOf("preview") }
+                    var currentScreen by rememberSaveable { mutableStateOf("loading") }
+                    val setupState by setup.state.collectAsState()
+                    val authorizeYouTube = rememberYouTubeAuthorization(setup)
+                    LaunchedEffect(setupState.loaded) {
+                        if (setupState.loaded && currentScreen == "loading") {
+                            currentScreen = if (setupState.progress.completed) "preview" else "onboarding"
+                        }
+                    }
                     var lastBackPress by rememberSaveable { mutableLongStateOf(0L) }
                     val context = LocalContext.current
                     val activity = this@MainActivity
 
                     BackHandler {
                         when (currentScreen) {
-                            "connections", "video", "audio", "music", "recording", "overlays", "about", "hockey", "logs" -> {
+                            "connections", "video", "audio", "music", "recording", "overlays", "about", "hockey", "logs", "youtube" -> {
                                 currentScreen = "settings"
                                 lastBackPress = 0L
                             }
                             "settings" -> {
                                 currentScreen = "preview"
                                 lastBackPress = 0L
+                            }
+                            "youtubeBroadcast" -> {
+                                setup.clearBroadcast()
+                                currentScreen = "preview"
                             }
                             "preview" -> {
                                 val now = SystemClock.elapsedRealtime()
@@ -97,10 +104,14 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(currentScreen) {
                         AppLog.i("Navigation", "Screen=$currentScreen")
-                        requestedOrientation = if (currentScreen == "preview") {
+                        requestedOrientation = if (currentScreen == "preview" || currentScreen == "youtubeBroadcast") {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
                             ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                        }
+                        if (currentScreen == "preview" && !hasRequiredPermissions()) {
+                            permissionLauncher.launch(arrayOf(Manifest.permission.CAMERA,
+                                Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_MEDIA_AUDIO))
                         }
                     }
 
@@ -110,18 +121,69 @@ class MainActivity : ComponentActivity() {
                             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
                         }
                         when (currentScreen) {
-                            "preview" -> MainPreviewScreen(
-                                viewModel = viewModel,
-                                onNavigateSettings = { currentScreen = "settings" }
+                            "preview", "youtubeBroadcast" -> Box {
+                                MainPreviewScreen(
+                                    viewModel = viewModel,
+                                    onNavigateSettings = { currentScreen = "settings" },
+                                    onToggleStreaming = {
+                                        if (setup.state.value.progress.useYouTube &&
+                                            !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
+                                            setup.clearBroadcast()
+                                            currentScreen = "youtubeBroadcast"
+                                        } else viewModel.toggleStreaming()
+                                    }
+                                )
+                                if (currentScreen == "youtubeBroadcast") {
+                                    androidx.compose.ui.window.Dialog(
+                                        onDismissRequest = { setup.clearBroadcast(); currentScreen = "preview" },
+                                        properties = androidx.compose.ui.window.DialogProperties(
+                                            usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+                                    ) {
+                                        Surface(Modifier.fillMaxSize()) {
+                                            YouTubeBroadcastScreen(setup, authorizeYouTube,
+                                                onBack = { setup.clearBroadcast(); currentScreen = "preview" },
+                                                onStart = { destination ->
+                                                    currentScreen = "preview"
+                                                    viewModel.startYouTubeStream(destination)
+                                                })
+                                        }
+                                    }
+                                }
+                            }
+                            "loading" -> Column(Modifier.padding(24.dp)) {
+                                Text("Loading setup…")
+                                setupState.error?.let {
+                                    Text(it, color = MaterialTheme.colorScheme.error)
+                                    Button(onClick = setup::retryLoad) { Text("Retry") }
+                                }
+                            }
+                            "onboarding" -> SetupScreen(
+                                model = setup,
+                                hockey = androidx.lifecycle.viewmodel.compose.viewModel(),
+                                authorize = authorizeYouTube,
+                                onDone = { currentScreen = "preview" }
                             )
+                            "youtube" -> Column(Modifier.fillMaxSize()
+                                .padding(16.dp)
+                                .verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+                                TextButton(onClick = { currentScreen = "settings" }) { Text("Back to Settings") }
+                                if (setupState.busy) LinearProgressIndicator()
+                                setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                YouTubeAccountFields(setup, authorizeYouTube)
+                            }
                             "settings" -> SettingsScreen(
                                 viewModel = viewModel,
                                 onBack = { currentScreen = "preview" },
-                                onNavigateSubmenu = { submenu -> currentScreen = submenu }
+                                onNavigateSubmenu = { submenu ->
+                                    if (submenu == "onboarding") setup.restart { currentScreen = "onboarding" }
+                                    else currentScreen = submenu
+                                }
                             )
                             "connections" -> ConnectionsScreen(
                                 viewModel = viewModel,
-                                onBack = { currentScreen = "settings" }
+                                onBack = { currentScreen = "settings" },
+                                useYouTube = setupState.progress.useYouTube,
+                                onSelectManual = { setup.useYouTube(false) }
                             )
                             "video" -> VideoSettingsScreen(
                                 viewModel = viewModel,

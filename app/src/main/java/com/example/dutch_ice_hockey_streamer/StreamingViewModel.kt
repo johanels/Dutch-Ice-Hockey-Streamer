@@ -456,6 +456,23 @@ class StreamingViewModel @JvmOverloads constructor(
             reportStreamError("No RTMP connection configured")
             return
         }
+        startConnection(connection)
+    }
+
+    fun startYouTubeStream(destination: com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination) {
+        if (_isStreaming.value || _isStreamConnecting.value) {
+            _messages.tryEmit("Stop the current stream before starting another broadcast.")
+            return
+        }
+        if (settings.value.codec != "H264") {
+            _messages.tryEmit("Select H.264 in Video settings before streaming to YouTube.")
+            return
+        }
+        startConnection(RtmpConnection("youtube", "YouTube", destination.url, destination.key))
+    }
+
+    private fun startConnection(connection: RtmpConnection) {
+        val current = settings.value
         val url = buildPublishUrl(connection).getOrElse {
             reportStreamError(it.message ?: "Invalid RTMP URL")
             return

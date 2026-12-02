@@ -40,7 +40,8 @@ data class HockeyDiscoveryState(
     val status: String? = null,
     val eventWarning: String? = null,
     val recoveryWarning: String? = null,
-    val persistenceWarning: String? = null
+    val persistenceWarning: String? = null,
+    val preference: HockeyPreference? = null
 )
 
 internal fun HockeyDiscoveryState.browserBack(): HockeyDiscoveryState = when {
@@ -125,6 +126,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     private val sessionStore = HockeySessionStore(application)
     private val gameStore = HockeyGameStore(application)
     private val brandingStore = HockeyBrandingStore(application)
+    private val preferenceStore = HockeyPreferenceStore(application)
     private var credentials: HockeyCredentials? = null
     @Volatile private var productionActive = false
     private var endingGame = false
@@ -178,6 +180,15 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 _state.update { it.copy(recoveryWarning = SESSION_RECOVERY_WARNING) }
             }
             try {
+                val preference = preferenceStore.load()
+                _state.update { it.copy(preference = preference) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not read preferred competition", e)
+                status = "Could not read the preferred competition. Select it again in setup."
+            }
+            try {
                 brandingStore.load()?.let { branding ->
                     _state.update { it.copy(branding = branding) }
                 }
@@ -191,7 +202,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun saveBranding(branding: HockeyBranding) {
+    fun saveBranding(branding: HockeyBranding, onSaved: () -> Unit = {}) {
         AppLog.i("Hockey", "Save branding and messages (text and images omitted)")
         if (_state.value.loading || _state.value.brandingLoading) return
         viewModelScope.launch {
@@ -199,6 +210,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             try {
                 brandingStore.save(branding)
                 _state.update { it.copy(branding = branding, brandingLoading = false, status = "Hockey branding saved.") }
+                onSaved()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -265,20 +277,93 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
+    fun validateCredentials(apiKey: String, referer: String) {
+        if (_state.value.loading) return
+        if (apiKey.isBlank() || referer.isBlank()) {
+            _state.update { it.copy(status = "Enter both the API key and reference site.") }
+            return
+        }
+        _state.update { it.copy(loading = true, status = null) }
+        viewModelScope.launch {
+            try {
+                val value = HockeyCredentials(apiKey.trim(), referer.trim())
+                val leagues = HockeyDataClient().leagues(value)
+                check(leagues.isNotEmpty()) { "No authorized leagues were returned." }
+                credentialsStore.save(value)
+                credentials = value
+                _savedCredentials.value = value
+                _state.update { it.copy(loading = false, credentialsReady = true, leagues = leagues,
+                    league = null, season = null, division = null, loaded = true, level = 0,
+                    status = "Credentials saved. Choose your preferred competition; the reference site is checked with its schedule.") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Setup credential validation failed", e)
+                _state.update { it.copy(loading = false, status = e.message ?: "Could not validate HockeyData access.") }
+            }
+        }
+    }
+
+    fun savePreferredDivision(division: HockeyChoice, onSaved: () -> Unit) {
+        val current = _state.value
+        val league = current.league ?: return
+        val season = current.season ?: return
+        val credentials = credentials ?: return
+        if (current.loading) return
+        _state.update { it.copy(loading = true, status = null) }
+        viewModelScope.launch {
+            try {
+                // Unlike discovery's offline fallback, setup must confirm access with the reference site.
+                HockeyDataClient().schedule(credentials, division.id)
+                val preference = HockeyPreference(league, season, division)
+                preferenceStore.save(preference)
+                _state.update { it.copy(loading = false, preference = preference, status = "Preferred competition saved.") }
+                onSaved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not save preferred competition", e)
+                _state.update { it.copy(loading = false, status = e.message ?: "Could not save preferred competition.") }
+            }
+        }
+    }
+
+    fun openPreferredSchedule() {
+        val preference = _state.value.preference ?: return
+        load(3) { credentials ->
+            val leagues = discovery.leagues(credentials, true)
+            if (leagues.value.none { it.id == preference.league.id }) {
+                throw HockeyDataException("Preferred league is no longer available. Choose a competition again.")
+            }
+            val seasons = discovery.seasons(credentials, preference.league.id, true)
+            if (seasons.value.none { it.id == preference.season.id }) {
+                throw HockeyDataException("Preferred season is no longer available. Choose a competition again.")
+            }
+            val divisions = discovery.divisions(credentials, preference.league.id, preference.season.id, true)
+            if (divisions.value.none { it.id == preference.division.id }) {
+                throw HockeyDataException("Preferred division is no longer available. Choose a competition again.")
+            }
+            discovery.schedule(credentials, preference.division.id, true).also { result ->
+                _state.update { it.copy(league = preference.league, season = preference.season,
+                    division = preference.division, games = result.value.upcomingFirst(System.currentTimeMillis())) }
+            }
+        }
+    }
+
     fun openSeasons(league: HockeyChoice, refresh: Boolean = false) = load(1) { credentials ->
         discovery.seasons(credentials, league.id, refresh).also { result ->
             _state.update { it.copy(league = league, seasons = result.value, season = null, division = null) }
         }
     }
 
-    fun openDivisions(season: HockeyChoice, refresh: Boolean = false) {
+    fun openDivisions(season: HockeyChoice, refresh: Boolean = false, countGames: Boolean = true) {
         val league = _state.value.league ?: return
         load(2) { credentials ->
             val result = discovery.divisions(credentials, league.id, season.id, refresh)
             val counts = mutableMapOf<String, Int>()
             val failures = mutableSetOf<String>()
             val warnings = mutableListOf<String>()
-            for (division in result.value) {
+            for (division in if (countGames) result.value else emptyList()) {
                 try {
                     val schedule = discovery.schedule(credentials, division.id, refresh)
                     counts[division.id] = schedule.value.size

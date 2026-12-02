@@ -40,12 +40,23 @@ This requires Android Studio or the Android SDK, with a compatible JDK and an An
 
 ## First stream
 
-1. Grant camera and microphone permissions when prompted. The app opens to the camera preview.
-2. Open **Settings → Connections**, add the RTMP URL and stream key supplied by your streaming platform, and select the connection. The app does not include a preconfigured destination.
-3. Return to the preview and check your camera and audio. Configure any website or social overlays under **Settings → Overlays**.
-4. When ready, start streaming from the preview and confirm that your destination receives the broadcast.
+1. New installs open a setup wizard: **YouTube → HockeyData → Branding → Review**. Every step can be skipped. Saved steps survive a restart; unsaved credential edits are not retained. Existing installs continue to the preview without overwriting their settings. Open **Settings → Setup wizard** to run setup again.
+2. For YouTube, authorize through Google and explicitly confirm the returned channel. Linking never starts broadcasting. Alternatively, open **Settings → Connections**, add your platform's RTMP URL and stream key, and select that connection to use manual RTMP.
+3. Grant camera and microphone permissions when entering the preview. Check your camera and audio. Video, audio, website/social overlays, music, and recording controls remain in Settings.
+4. With YouTube selected, **Start stream** opens a broadcast picker. Reconnect/confirm your channel, then load an upcoming broadcast or create one. New broadcasts default to **Unlisted** (anyone with the link can watch), require an audience choice, and use auto-start/auto-stop. Use **Private** for confidential tests.
+5. Select a broadcast and review its channel, title, and visibility before confirming video transmission. Auto-start broadcasts may go live immediately when video arrives. Existing broadcasts with auto-start disabled must be started in YouTube Studio. Stopping transmission does not guarantee that an existing broadcast has ended; confirm in Studio.
 
-For hockey features, open **Settings → HockeyData API** to configure your authorized API access, then browse and prepare a game. You can also use the app without configuring HockeyData.
+HockeyData setup validates an authorized API key, then saves a preferred league, season, and division after checking schedule access with the reference site. Use **Settings → HockeyData API → Preferred** to browse its games later. Unavailable competitions must be selected again. Branding includes broadcaster name, optional logo, start/standby/end messages, and scoreboard text. You can use the app without either integration.
+
+### YouTube developer setup and privacy
+
+The app developer needs a Google Cloud project with **YouTube Data API v3** enabled and an **Android OAuth client** matching the application ID and installed build's signing SHA-1. Obtain the fingerprint with `./gradlew :app:signingReport`. In Google Auth Platform, configure consent, keep initial development in **Testing**, and add each intended Google login as a test user. Release/Play signing requires its matching certificate registration and a separate review of Google's verification requirements.
+
+Native authorization uses Google Play services; no downloaded OAuth JSON, embedded client secret, or backend server is needed for this foreground flow. Users do not need Cloud projects. Do not commit credentials. Access tokens and fetched stream keys stay in memory; saved channel metadata and setup progress are in no-backup storage. Google processes authorization and API requests. **Settings → YouTube** can change the destination or forget the local channel; revoke Google's grant separately at [Google Account connections](https://myaccount.google.com/connections).
+
+Confirm the channel returned by Google rather than assuming every managed/Brand channel is available. If your channel is missing, use manual RTMP rather than selecting the wrong identity. Live streaming must be enabled for the channel (initial activation may take up to 24 hours). H.264 is required by this integration. Broadcast creation and stream binding change YouTube resources; after a failed request, check Studio before retrying to avoid duplicate broadcasts. Created resources remain on YouTube if setup is abandoned.
+
+Google/Brand-channel authorization and live broadcasting still require qualification with an authorized account; fake-transport checks are not a live-service certification.
 
 ## Game logs
 

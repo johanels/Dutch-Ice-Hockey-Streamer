@@ -1,0 +1,208 @@
+package com.example.dutch_ice_hockey_streamer.onboarding
+
+import android.app.Application
+import android.content.ContextWrapper
+import android.graphics.Bitmap
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.dutch_ice_hockey_streamer.OnboardingTestActivity
+import com.example.dutch_ice_hockey_streamer.hockey.*
+import com.example.dutch_ice_hockey_streamer.youtube.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import okhttp3.*
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import java.io.File
+import java.util.UUID
+
+class SetupDeviceTest {
+    @get:Rule val compose = createAndroidComposeRule<OnboardingTestActivity>()
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private lateinit var root: File
+    private lateinit var context: ContextWrapper
+    private val models = ViewModelStore()
+
+    @Before fun isolateStorage() {
+        root = File(instrumentation.targetContext.cacheDir, "setup-test-${UUID.randomUUID()}").apply {
+            check(mkdirs())
+        }
+        context = object : ContextWrapper(instrumentation.targetContext) {
+            override fun getFilesDir() = File(root, "files").apply { mkdirs() }
+            override fun getNoBackupFilesDir() = File(root, "no-backup").apply { mkdirs() }
+        }
+    }
+
+    @After fun cleanup() {
+        compose.runOnUiThread { models.clear() }
+        check(root.deleteRecursively())
+    }
+
+    private fun model(api: YouTubeClient = YouTubeClient()): SetupViewModel {
+        lateinit var result: SetupViewModel
+        compose.runOnUiThread {
+            val factory = object : ViewModelProvider.Factory {
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    return modelClass.cast(SetupViewModel(
+                        instrumentation.targetContext.applicationContext as Application, SetupStore(context), api
+                    ))!!
+                }
+            }
+            result = ViewModelProvider(models, factory)["model-${UUID.randomUUID()}", SetupViewModel::class.java]
+        }
+        runBlocking { withTimeout(5_000) { result.state.first { it.loaded && !it.busy } } }
+        return result
+    }
+
+    @Test fun newInstallResumesAndAllStepsCanBeSkippedWithoutCredentials() = runBlocking {
+        assertFalse(SetupStore(context).load().completed)
+        val model = model()
+        compose.runOnUiThread { model.navigate(2) }
+        withTimeout(5_000) { model.state.first { it.progress.step == 2 && !it.busy } }
+        assertEquals(2, SetupStore(context).load().step)
+        val restored = model()
+        assertEquals(2, restored.state.value.progress.step)
+        compose.runOnUiThread { restored.finish {} }
+        withTimeout(5_000) { restored.state.first { it.progress.completed && !it.busy } }
+        val saved = SetupStore(context).load()
+        assertTrue(saved.completed)
+        assertFalse(saved.useYouTube)
+        assertEquals(3, saved.step)
+    }
+
+    @Test fun upgradesBypassWizardAndPreserveExistingSettings() = runBlocking {
+        val settings = File(context.filesDir, "datastore/settings_v2.preferences_pb")
+        settings.parentFile!!.mkdirs()
+        settings.writeText("existing-settings-sentinel")
+        val store = SetupStore(context)
+        assertTrue(store.load().completed)
+        store.save(store.load())
+        assertTrue(SetupStore(context).load().completed)
+        assertEquals("existing-settings-sentinel", settings.readText())
+    }
+
+    @Test fun progressSnapshotIsTakenBeforeSettingsInitialization() = runBlocking {
+        val store = SetupStore(context)
+        val settings = File(context.filesDir, "datastore/settings_v2.preferences_pb")
+        settings.parentFile!!.mkdirs()
+        settings.writeText("created-after-launch")
+        assertFalse(store.load().completed)
+    }
+
+    @Test fun corruptProgressIsRejectedAndCompetitionPersists() = runBlocking {
+        File(context.noBackupFilesDir, "onboarding.json").writeText("broken")
+        try {
+            SetupStore(context).load()
+            fail("Corrupt setup should fail explicitly")
+        } catch (_: org.json.JSONException) { }
+        val preference = HockeyPreference(HockeyChoice("l", "League"), HockeyChoice("s", "Season"), HockeyChoice("d", "Division"))
+        HockeyPreferenceStore(context).save(preference)
+        assertEquals(preference, HockeyPreferenceStore(context).load())
+    }
+
+    @Test fun channelConfirmationIsExplicitAndCancelledAuthorizationIsRecoverable() = runBlocking {
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"items":[{"id":"channel","snippet":{"title":"Sample hockey channel"}}]}""".toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token-not-a-credential") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        assertEquals("", model.state.value.progress.channelId)
+        compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
+        withTimeout(5_000) { model.state.first { it.progress.channelId == "channel" && !it.busy } }
+        assertTrue(model.state.value.progress.useYouTube)
+        val text = File(context.noBackupFilesDir, "onboarding.json").readText()
+        assertFalse(text.contains("fake-token"))
+        compose.runOnUiThread { model.authorizationStarted(); model.authorizationFailed(cancelled = true) }
+        assertFalse(model.state.value.authorized)
+        assertFalse(model.state.value.busy)
+        assertTrue(model.state.value.error.orEmpty().contains("cancelled"))
+        assertEquals("channel", model.state.value.progress.channelId)
+        compose.runOnUiThread { model.disconnect {} }
+        withTimeout(5_000) { model.state.first { it.progress.channelId.isBlank() && !it.busy } }
+        assertFalse(model.state.value.progress.useYouTube)
+    }
+
+    @Test fun failedBindingReusesPendingStreamAndNeverTransitionsLive() = runBlocking {
+        val requests = mutableListOf<Request>()
+        var bindingAttempts = 0
+        val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private"},
+            "contentDetails":{"enableAutoStart":false}}"""
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            var code = 200
+            val body = when (request.url.pathSegments.last()) {
+                "channels" -> """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+                "liveBroadcasts" -> """{"items":[$broadcast]}"""
+                "bind" -> {
+                    if (bindingAttempts++ == 0) code = 500
+                    """{"id":"broadcast"}"""
+                }
+                "liveStreams" -> if (request.method == "POST") """{"id":"pending-stream"}"""
+                    else """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-stream-key"}}}]}"""
+                else -> error("Unexpected YouTube request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Test")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
+        withTimeout(5_000) { model.state.first { it.progress.useYouTube && !it.busy } }
+        compose.runOnUiThread { model.loadBroadcasts() }
+        withTimeout(5_000) { model.state.first { it.broadcasts.isNotEmpty() && !it.busy } }
+        compose.runOnUiThread { model.prepareBroadcast(model.state.value.broadcasts.single()) }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertNull(model.state.value.destination)
+        compose.runOnUiThread { model.prepareBroadcast(model.state.value.broadcasts.single()) }
+        withTimeout(5_000) { model.state.first { it.destination != null && !it.busy } }
+        assertEquals(1, requests.count { it.url.pathSegments.last() == "liveStreams" && it.method == "POST" })
+        assertEquals(2, bindingAttempts)
+        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+        assertEquals("private", model.state.value.broadcast?.privacy)
+        assertFalse(File(context.noBackupFilesDir, "onboarding.json").readText().contains("fake-stream-key"))
+    }
+
+    @Test fun youtubeSetupDisplaysSafeEntryAndCapturesActualComponent() {
+        val model = model()
+        var authorizeClicks = 0
+        compose.setContent {
+            MaterialTheme {
+                Surface {
+                    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Welcome - YouTube", style = MaterialTheme.typography.headlineSmall)
+                        Text("Step 1 of 3 - Everything here is optional")
+                        YouTubeAccountFields(model) { authorizeClicks++ }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Connect Google account").performClick()
+        assertEquals(1, authorizeClicks)
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val output = File(instrumentation.targetContext.cacheDir, "onboarding-youtube-component.png")
+        output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+}

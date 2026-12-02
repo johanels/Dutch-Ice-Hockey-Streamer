@@ -22,7 +22,9 @@ import com.example.dutch_ice_hockey_streamer.StreamingViewModel
 @Composable
 fun ConnectionsScreen(
     viewModel: StreamingViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    useYouTube: Boolean = false,
+    onSelectManual: () -> Unit = {}
 ) {
     val settings by viewModel.settings.collectAsState()
     var connections by remember(settings.connections) { mutableStateOf(settings.connections) }
@@ -67,6 +69,9 @@ fun ConnectionsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (useYouTube) {
+                item { Text("YouTube is the current destination. Select a connection below to switch to manual RTMP.") }
+            }
             if (connections.isEmpty()) {
                 item { Text("No RTMP connections configured. Use + to add one.") }
             }
@@ -74,7 +79,7 @@ fun ConnectionsScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(
-                        containerColor = if (conn.id == selectedConnectionId)
+                        containerColor = if (!useYouTube && conn.id == selectedConnectionId)
                             MaterialTheme.colorScheme.primaryContainer
                         else
                             MaterialTheme.colorScheme.surfaceVariant
@@ -89,8 +94,11 @@ fun ConnectionsScreen(
                             Text(text = conn.title, style = MaterialTheme.typography.titleMedium)
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 RadioButton(
-                                    selected = conn.id == selectedConnectionId,
-                                    onClick = { viewModel.saveActiveConnectionId(conn.id) }
+                                    selected = !useYouTube && conn.id == selectedConnectionId,
+                                    onClick = {
+                                        viewModel.saveActiveConnectionId(conn.id)
+                                        onSelectManual()
+                                    }
                                 )
                                 IconButton(onClick = {
                                     editingId = conn.id
