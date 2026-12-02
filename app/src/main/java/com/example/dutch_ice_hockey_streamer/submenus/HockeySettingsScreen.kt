@@ -347,7 +347,7 @@ internal fun rememberBroadcasterLogo(dataUrl: String) = remember(dataUrl) {
     }
 }
 
-private fun gameScheduleDescription(game: HockeyScheduleGame): String {
+internal fun gameScheduleDescription(game: HockeyScheduleGame): String {
     val date = when {
         game.dateToBeDetermined || game.startUtcMillis == null -> "Date TBD"
         game.timeToBeDetermined -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)

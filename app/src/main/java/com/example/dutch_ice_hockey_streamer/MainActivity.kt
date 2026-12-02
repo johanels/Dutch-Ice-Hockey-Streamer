@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -43,6 +45,7 @@ import com.example.dutch_ice_hockey_streamer.onboarding.*
 import com.example.dutch_ice_hockey_streamer.youtube.broadcastDetails
 import com.example.dutch_ice_hockey_streamer.youtube.StreamGameDialog
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel: StreamingViewModel by viewModels()
@@ -253,10 +256,32 @@ class MainActivity : ComponentActivity() {
                                         val hockey: HockeyDiscoveryViewModel =
                                             androidx.lifecycle.viewmodel.compose.viewModel()
                                         val hockeyState by hockey.state.collectAsState()
+                                        val scope = rememberCoroutineScope()
+                                        var requested by remember { mutableStateOf(false) }
+                                        var selecting by remember { mutableStateOf(false) }
+                                        LaunchedEffect(hockeyState.loading, hockeyState.preference, hockeyState.credentialsReady) {
+                                            if (!requested && !hockeyState.loading) {
+                                                requested = true
+                                                if (hockeyState.preference != null && hockeyState.credentialsReady) {
+                                                    hockey.openPreferredSchedule()
+                                                }
+                                            }
+                                        }
                                         StreamGameDialog(
                                             state = hockeyState,
-                                            onChooseGame = { currentScreen = "hockeyForStream" },
-                                            onContinue = { currentScreen = "youtubeBroadcast" },
+                                            selecting = selecting,
+                                            onSelect = { game ->
+                                                selecting = true
+                                                scope.launch {
+                                                    try {
+                                                        if (hockey.selectStreamGame(game)) currentScreen = "youtubeBroadcast"
+                                                    } finally {
+                                                        selecting = false
+                                                    }
+                                                }
+                                            },
+                                            onRetry = hockey::openPreferredSchedule,
+                                            onSettings = { currentScreen = "hockeyForStream" },
                                             onCancel = { currentScreen = "preview" }
                                         )
                                     }
@@ -266,7 +291,8 @@ class MainActivity : ComponentActivity() {
                                             properties = androidx.compose.ui.window.DialogProperties(
                                                 usePlatformDefaultWidth = false, dismissOnClickOutside = false)
                                         ) {
-                                            Surface(Modifier.fillMaxSize()) {
+                                            Surface(Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.9f).widthIn(max = 720.dp),
+                                                shape = MaterialTheme.shapes.large) {
                                                 val hockey: HockeyDiscoveryViewModel =
                                                     androidx.lifecycle.viewmodel.compose.viewModel()
                                                 val hockeyState by hockey.state.collectAsState()

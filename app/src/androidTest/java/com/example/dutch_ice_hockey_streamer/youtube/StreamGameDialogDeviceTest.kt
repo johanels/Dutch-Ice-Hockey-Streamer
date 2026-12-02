@@ -1,19 +1,21 @@
 package com.example.dutch_ice_hockey_streamer.youtube
 
+import android.graphics.Bitmap
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.example.dutch_ice_hockey_streamer.OnboardingTestActivity
-import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryState
-import com.example.dutch_ice_hockey_streamer.hockey.HockeyGame
-import com.example.dutch_ice_hockey_streamer.hockey.HockeyPreparedGame
-import com.example.dutch_ice_hockey_streamer.hockey.HockeyScheduleGame
-import org.json.JSONObject
+import com.example.dutch_ice_hockey_streamer.hockey.*
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -22,50 +24,49 @@ import org.junit.runner.RunWith
 class StreamGameDialogDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<OnboardingTestActivity>()
 
-    @Test fun noActiveGameRequiresSelection() {
-        var choices = 0
-        var continued = 0
+    private val division = HockeyChoice("division", "Sample division")
+    private val game = HockeyScheduleGame("game", "division", "home", "away", "Home", "Away",
+        null, null, "Sample rink", null, false, false)
+    private val state = HockeyDiscoveryState(credentialsReady = true, division = division,
+        preference = HockeyPreference(HockeyChoice("league", "League"), HockeyChoice("season", "Season"), division),
+        level = 3, games = listOf(game))
+
+    @Test fun selectingCardChoosesGameWithoutConfirmation() {
+        var selected: HockeyScheduleGame? = null
         compose.setContent {
             MaterialTheme {
-                StreamGameDialog(HockeyDiscoveryState(), { choices++ }, { continued++ }, {})
+                StreamGameDialog(state, false, { selected = it }, {}, {}, {})
             }
         }
-        compose.onNodeWithText("Confirm game").assertIsNotEnabled()
-        compose.onNodeWithText("Choose game").performClick()
-        compose.runOnIdle {
-            assertEquals(1, choices)
-            assertEquals(0, continued)
-        }
+        compose.onNodeWithText("Sample division").assertExists()
+        compose.onNodeWithText("Sample rink", substring = true).assertExists()
+        compose.onNodeWithText("Confirm game").assertDoesNotExist()
+        val card = compose.onNode(hasText("Home vs", substring = true) and hasClickAction())
+        val image = card.captureToImage().asAndroidBitmap()
+        val file = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "stream-game-card.png")
+        file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        card.performClick()
+        compose.runOnIdle { assertEquals(game, selected) }
     }
 
-    @Test fun matchingActiveGameCanBeConfirmed() {
-        val game = HockeyScheduleGame("game", "division", "home", "away", "Home", "Away",
-            null, null, null, null, false, false)
-        val prepared = HockeyPreparedGame(game, JSONObject(), JSONObject(), JSONObject())
-        val state = HockeyDiscoveryState(prepared = prepared, activeGame = HockeyGame("game"))
-        var continued = 0
+    @Test fun activeDifferentGameCannotBeReplaced() {
         compose.setContent {
             MaterialTheme {
-                StreamGameDialog(state, {}, { continued++ }, {})
+                StreamGameDialog(state.copy(activeGame = HockeyGame("other")), false, {}, {}, {}, {})
             }
         }
-        compose.onNodeWithText("Selected game: Home vs Away", substring = true).assertExists()
-        compose.onNodeWithText("Confirm game").assertIsEnabled().performClick()
-        compose.runOnIdle { assertEquals(1, continued) }
+        compose.onNode(hasText("Home vs", substring = true) and hasClickAction()).assertIsNotEnabled()
+        compose.onNodeWithText("HockeyData settings").assertExists()
     }
 
-    @Test fun mismatchedActiveGameCannotBeConfirmed() {
-        val game = HockeyScheduleGame("game", "division", "home", "away", "Home", "Away",
-            null, null, null, null, false, false)
-        val prepared = HockeyPreparedGame(game, JSONObject(), JSONObject(), JSONObject())
+    @Test fun missingPreferenceOffersSettings() {
+        var settings = 0
         compose.setContent {
             MaterialTheme {
-                StreamGameDialog(
-                    HockeyDiscoveryState(prepared = prepared, activeGame = HockeyGame("other")),
-                    {}, {}, {}
-                )
+                StreamGameDialog(HockeyDiscoveryState(), false, {}, {}, { settings++ }, {})
             }
         }
-        compose.onNodeWithText("Confirm game").assertIsNotEnabled()
+        compose.onNodeWithText("HockeyData settings").performClick()
+        compose.runOnIdle { assertEquals(1, settings) }
     }
 }

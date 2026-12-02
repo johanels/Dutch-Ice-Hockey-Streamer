@@ -59,11 +59,13 @@ fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
 }
 
 @Composable
-fun YouTubeAccountFields(model: SetupViewModel, authorize: () -> Unit) {
+fun YouTubeAccountFields(model: SetupViewModel, authorize: () -> Unit, compact: Boolean = false) {
     val state by model.state.collectAsState()
     Text("Link your YouTube channel", style = MaterialTheme.typography.titleLarge)
-    Text("Google handles authorization. Linking does not create a broadcast or start streaming. You can skip this step.")
-    Text("YouTube requires channel-management permission to create broadcasts. The app does not receive your Google password.")
+    if (!compact) {
+        Text("Google handles authorization. Linking does not create a broadcast or start streaming. You can skip this step.")
+        Text("YouTube requires channel-management permission to create broadcasts. The app does not receive your Google password.")
+    }
     Button(enabled = !state.busy, onClick = authorize) {
         Text(if (state.progress.channelId.isBlank()) "Connect Google account" else "Reconnect / change account or channel")
     }
@@ -72,20 +74,22 @@ fun YouTubeAccountFields(model: SetupViewModel, authorize: () -> Unit) {
             Text("Use ${channel.name}")
         }
     }
-    if (state.channels.isNotEmpty()) {
+    if (state.channels.isNotEmpty() && !compact) {
         Text("Confirm the channel returned by Google. If your managed/Brand channel is missing, do not continue with the wrong channel; use manual RTMP in Settings instead.")
     }
     if (state.progress.channelId.isNotBlank()) {
         Text("Saved channel: ${state.progress.channelName}")
-        Row {
-            Checkbox(checked = state.progress.useYouTube, enabled = !state.busy,
-                onCheckedChange = model::useYouTube)
-            Text("Use YouTube for the preview's Start stream button", modifier = Modifier.padding(top = 12.dp))
+        if (!compact) {
+            Row {
+                Checkbox(checked = state.progress.useYouTube, enabled = !state.busy,
+                    onCheckedChange = model::useYouTube)
+                Text("Use YouTube for the preview's Start stream button", modifier = Modifier.padding(top = 12.dp))
+            }
+            OutlinedButton(enabled = !state.busy, onClick = { model.disconnect {} }) { Text("Forget channel on this device") }
+            Text("To revoke Google's permission too, remove this app at myaccount.google.com/connections.")
         }
-        OutlinedButton(enabled = !state.busy, onClick = { model.disconnect {} }) { Text("Forget channel on this device") }
-        Text("To revoke Google's permission too, remove this app at myaccount.google.com/connections.")
     }
-    Text("Your channel must have live streaming enabled. Broadcast access is checked when loading broadcasts; first-time activation can take up to 24 hours.")
+    if (!compact) Text("Your channel must have live streaming enabled. Broadcast access is checked when loading broadcasts; first-time activation can take up to 24 hours.")
 }
 
 @Composable
@@ -109,13 +113,12 @@ fun YouTubeBroadcastScreen(
         OutlinedButton(enabled = !state.busy, onClick = onBack) { Text("Back to preview") }
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        YouTubeAccountFields(model, authorize)
+        YouTubeAccountFields(model, authorize, compact = true)
         HorizontalDivider()
         Button(enabled = !state.busy && state.authorized, onClick = model::loadBroadcasts) {
             Text("Load / refresh upcoming broadcasts")
         }
         Text("Create a broadcast", style = MaterialTheme.typography.titleMedium)
-        if (gameDetails != null) Text("Prefilled from your selected hockey game. Review and edit before creating.")
         OutlinedTextField(value = title, onValueChange = { title = it.youtubeText(100); createConfirmed = false },
             label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(value = description,
@@ -137,7 +140,7 @@ fun YouTubeBroadcastScreen(
         }
         Row {
             Checkbox(checked = createConfirmed, onCheckedChange = { createConfirmed = it })
-            Text("Create this $privacy broadcast on ${state.progress.channelName}. This saves it on YouTube but does not send video.",
+            Text("Create on ${state.progress.channelName} (no video sent yet).",
                 modifier = Modifier.weight(1f).padding(top = 12.dp))
         }
         Button(enabled = !state.busy && state.authorized && title.isNotBlank() && kids != null && createConfirmed,
@@ -149,7 +152,7 @@ fun YouTubeBroadcastScreen(
                 Text("${broadcast.title} (${broadcast.privacy}) — select")
             }
         }
-        Text("If a create/bind request fails, check YouTube Studio before retrying. Created broadcasts remain there even if you leave this screen.")
+        Text("If creation or binding fails, check YouTube Studio before retrying.")
     }
     val destination = state.destination
     val broadcast = state.broadcast

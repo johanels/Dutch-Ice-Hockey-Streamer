@@ -94,4 +94,41 @@ class HockeyGameStartTest {
         assertEquals("Could not save the game session.", state.value.status)
     }
 
+    @Test fun selectingGameWaitsForPreparationAndSessionStart() = runBlocking {
+        val selected = prepared()
+        val state = MutableStateFlow(HockeyDiscoveryState())
+        var started = 0
+        val success = selectStreamGame(state, selected.game,
+            prepare = { state.value = state.value.copy(prepared = selected); true },
+            start = {
+                started++
+                state.value = state.value.copy(activeGame = HockeyGame(selected.game.id))
+            })
+        assertTrue(success)
+        assertEquals(1, started)
+    }
+
+    @Test fun failedPreparationOrSaveNeverContinues() = runBlocking {
+        val selected = prepared()
+        val state = MutableStateFlow(HockeyDiscoveryState(prepared = selected))
+        var started = 0
+        assertFalse(selectStreamGame(state, selected.game, prepare = { false }, start = { started++ }))
+        assertEquals(0, started)
+        assertFalse(selectStreamGame(state, selected.game,
+            prepare = { state.value = state.value.copy(prepared = selected.copy()); true },
+            start = { started++ }))
+        assertEquals(1, started)
+    }
+
+    @Test fun activeGameCanOnlyBeReselectedAndIsNotRecreated() = runBlocking {
+        val selected = prepared()
+        val state = MutableStateFlow(HockeyDiscoveryState(prepared = selected,
+            activeGame = HockeyGame(selected.game.id)))
+        var calls = 0
+        assertTrue(selectStreamGame(state, selected.game, prepare = { calls++; true }, start = { calls++ }))
+        assertFalse(selectStreamGame(state, selected.game.copy(id = "other"),
+            prepare = { calls++; true }, start = { calls++ }))
+        assertEquals(0, calls)
+    }
+
 }

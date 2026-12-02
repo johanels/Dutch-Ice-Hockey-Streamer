@@ -260,7 +260,7 @@ class SetupDeviceTest {
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text("Welcome - YouTube", style = MaterialTheme.typography.headlineSmall)
                         Text("Step 1 of 3 - Everything here is optional")
-                        YouTubeAccountFields(model) { authorizeClicks++ }
+                        YouTubeAccountFields(model, { authorizeClicks++ })
                     }
                 }
             }

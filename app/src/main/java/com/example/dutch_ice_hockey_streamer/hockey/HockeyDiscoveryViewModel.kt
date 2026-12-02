@@ -9,11 +9,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.os.SystemClock
 import android.net.Uri
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import java.io.IOException
 import com.example.dutch_ice_hockey_streamer.logging.AppLog
@@ -96,6 +98,23 @@ internal fun startHockeyGame(
             }
         }
     }
+}
+
+internal suspend fun selectStreamGame(
+    state: MutableStateFlow<HockeyDiscoveryState>,
+    game: HockeyScheduleGame,
+    prepare: suspend (HockeyScheduleGame) -> Boolean,
+    start: () -> Unit
+): Boolean {
+    val current = state.value
+    if (current.loading) return false
+    val active = current.activeGame
+    if (active != null) return active.gameId == game.id && current.prepared?.game?.id == game.id
+    if (!prepare(game)) return false
+    val prepared = state.first { !it.loading }
+    if (prepared.prepared?.game?.id != game.id) return false
+    start()
+    return state.first { !it.loading }.activeGame?.gameId == game.id
 }
 
 internal fun HockeyDiscoveryState.visibleEventWarning(): String? = when {
@@ -404,7 +423,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun prepareGame(game: HockeyScheduleGame, refresh: Boolean = false) = load(4) { credentials ->
+    fun prepareGame(game: HockeyScheduleGame, refresh: Boolean = false,
+                    onComplete: (Boolean) -> Unit = {}) = load(4, onComplete) { credentials ->
         AppLog.i("Hockey", "Prepare game ${game.id}: ${game.homeName} vs ${game.awayName}; refresh=$refresh")
         val active = _state.value.activeGame
         if (active != null) {
@@ -423,6 +443,13 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             }
         }
     }
+
+    suspend fun selectStreamGame(game: HockeyScheduleGame): Boolean =
+        selectStreamGame(_state, game, {
+            val result = CompletableDeferred<Boolean>()
+            prepareGame(it, onComplete = { success -> result.complete(success) })
+            result.await()
+        }, ::startGame)
 
     fun startGame() {
         if (endingGame) return
@@ -662,15 +689,21 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    private fun <T> load(level: Int, block: suspend (HockeyCredentials) -> HockeyDiscoveryResult<T>) {
+    private fun <T> load(level: Int, onComplete: (Boolean) -> Unit = {},
+                         block: suspend (HockeyCredentials) -> HockeyDiscoveryResult<T>) {
         AppLog.i("Hockey", "Discovery requested level=$level")
-        if (_state.value.loading) return
+        if (_state.value.loading) {
+            onComplete(false)
+            return
+        }
         val currentCredentials = credentials ?: run {
             _state.update { it.copy(status = "Save your HockeyData credentials first.") }
+            onComplete(false)
             return
         }
         _state.update { it.copy(loading = true, status = null) }
         viewModelScope.launch {
+            var completed = false
             try {
                 val result = block(currentCredentials)
                 AppLog.i("Hockey", "Discovery completed level=$level cached=${result.cached} warning=${result.warning}")
@@ -678,6 +711,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                     it.copy(level = level, loaded = true, loading = false,
                         status = result.warning ?: if (result.cached) "Showing cached data." else null)
                 }
+                completed = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HockeyDataException) {
@@ -699,6 +733,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             } catch (e: Exception) {
                 AppLog.e("Hockey", "Discovery failed level=$level", e)
                 _state.update { it.copy(loading = false, status = "HockeyData cache or response could not be read.") }
+            } finally {
+                onComplete(completed)
             }
         }
 
