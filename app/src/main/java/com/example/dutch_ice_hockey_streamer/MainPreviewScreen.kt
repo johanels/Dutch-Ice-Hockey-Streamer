@@ -322,6 +322,27 @@ private fun CameraRailAction(
     }
 }
 
+@Composable
+internal fun StopStreamConfirmation(
+    isRecording: Boolean,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Stop stream?") },
+        text = {
+            Text(
+                (if (isRecording) "This will stop the stream and local recording. "
+                else "This will stop the stream. ") +
+                    "Check your streaming platform to confirm the broadcast has ended."
+            )
+        },
+        confirmButton = { Button(onClick = onConfirm) { Text("Stop stream") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
 @SuppressLint("ClickableViewAccessibility", "SetJavaScriptEnabled", "RestrictedApi")
 @Composable
 fun MainPreviewScreen(
@@ -340,6 +361,20 @@ fun MainPreviewScreen(
     val isStreaming by viewModel.isStreaming.collectAsState()
     val isRecording by viewModel.isRecording.collectAsState()
     val isStreamConnecting by viewModel.isStreamConnecting.collectAsState()
+    var confirmStopStream by remember { mutableStateOf(false) }
+    LaunchedEffect(isStreaming) {
+        if (!isStreaming) confirmStopStream = false
+    }
+    if (confirmStopStream && isStreaming) {
+        StopStreamConfirmation(
+            isRecording = isRecording,
+            onConfirm = {
+                confirmStopStream = false
+                viewModel.stopStreamingAndRecording()
+            },
+            onDismiss = { confirmStopStream = false }
+        )
+    }
     val streamMetrics by viewModel.streamMetrics.collectAsState()
     val replayPlaying by viewModel.replayPlaying.collectAsState()
     val localReplay by viewModel.localReplayState.collectAsState()
@@ -1104,7 +1139,9 @@ fun MainPreviewScreen(
                                 modifier = Modifier.weight(1f),
                                 selected = isStreamConnecting,
                                 alert = isStreaming,
-                                onClick = onToggleStreaming
+                                onClick = {
+                                    if (isStreaming) confirmStopStream = true else onToggleStreaming()
+                                }
                             )
                             CameraRailAction(
                                 null,

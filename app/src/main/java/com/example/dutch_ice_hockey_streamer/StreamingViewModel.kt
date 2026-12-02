@@ -459,6 +459,14 @@ class StreamingViewModel @JvmOverloads constructor(
         startConnection(connection)
     }
 
+    fun stopStreamingAndRecording() {
+        if (!_isStreaming.value) return
+        liveStream.stopStream()
+        Log.streamStopped()
+        resetStreamState("Idle")
+        if (_isRecording.value) stopRecording()
+    }
+
     fun startYouTubeStream(destination: com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination) {
         if (_isStreaming.value || _isStreamConnecting.value) {
             _messages.tryEmit("Stop the current stream before starting another broadcast.")
