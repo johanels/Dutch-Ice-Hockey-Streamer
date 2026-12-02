@@ -25,6 +25,12 @@ android {
     }
 
     buildTypes {
+        create("permissionTest") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".permissiontest"
+            versionNameSuffix = "-permission-test"
+            matchingFallbacks += "debug"
+        }
         release {
             optimization {
                 enable = false

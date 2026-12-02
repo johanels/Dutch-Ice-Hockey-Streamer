@@ -152,6 +152,12 @@ granted, so neither CameraX binding nor microphone monitoring starts early. Gran
 access composes preview immediately; denial displays retry and App settings actions.
 Music-library permission remains optional and does not participate in this gate.
 
+For a real first-install permission check without touching a configured app, use
+`./gradlew :app:installPermissionTest`. This debug-derived build uses application ID
+`com.example.dutch_ice_hockey_streamer.permissiontest` and independent app storage.
+Skip Google/HockeyData setup: the test package has no production OAuth registration.
+Exercise denial and subsequent approval, then uninstall only this test package.
+
 YouTube uses Google's Android `AuthorizationClient` and explicit authorized-channel
 confirmation. Reauthorize for broadcast selection; do not persist tokens or fetched
 ingestion keys, log authorization results, or embed OAuth JSON/client secrets.
