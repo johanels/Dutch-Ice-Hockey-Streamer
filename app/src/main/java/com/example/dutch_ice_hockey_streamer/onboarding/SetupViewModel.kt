@@ -201,14 +201,48 @@ class SetupViewModel @JvmOverloads constructor(
         _state.value = _state.value.copy(broadcast = fresh.copy(streamId = streamId), destination = destination)
     }
 
-    fun activateBroadcast() {
-        val broadcast = _state.value.broadcast ?: return
+    fun activateBroadcast(onActivated: (YouTubeDestination) -> Unit = {}) = work {
+        val broadcast = _state.value.broadcast ?: return@work
+        val destination = _state.value.destination ?: return@work
+        persist(_state.value.progress.copy(recovery =
+            BroadcastRecovery(_state.value.progress.channelId, broadcast.id, broadcast.streamId)))
         _state.value = _state.value.copy(activeBroadcast = broadcast, liveRequested = false,
             broadcast = null, destination = null)
+        onActivated(destination)
     }
 
-    fun forgetActiveBroadcast() {
+    private suspend fun clearActiveBroadcast() {
+        persist(_state.value.progress.copy(recovery = null))
         _state.value = _state.value.copy(activeBroadcast = null, liveRequested = false)
+    }
+
+    fun forgetActiveBroadcast(onForgotten: () -> Unit = {}) = work {
+        clearActiveBroadcast()
+        onForgotten()
+    }
+
+    fun resumeBroadcast(start: (YouTubeDestination, Boolean) -> Boolean) = work {
+        val recovery = _state.value.progress.recovery
+            ?: throw YouTubeException("No saved broadcast is available to resume.")
+        if (recovery.channelId != _state.value.progress.channelId) {
+            throw YouTubeException("The saved broadcast belongs to another channel. Reconnect that channel in YouTube Settings.")
+        }
+        val accessToken = checkedToken()
+        val fresh = youtube.broadcast(accessToken, recovery.broadcastId)
+        if (fresh.streamId != recovery.streamId) {
+            throw YouTubeException("The broadcast's stream binding changed. Check YouTube Studio before resuming.")
+        }
+        val live = when (fresh.lifecycleStatus) {
+            "live" -> true
+            "ready", "created", "testing" -> { fresh.requireLocalPreview(); false }
+            else -> throw YouTubeException("The saved broadcast cannot be resumed (${fresh.lifecycleStatus.ifBlank { "unknown status" }}). Check YouTube Studio.")
+        }
+        val destination = youtube.destination(accessToken, recovery.streamId)
+        if (start(destination, live)) {
+            _state.value = _state.value.copy(activeBroadcast = fresh, liveRequested = live)
+        } else {
+            _state.value = _state.value.copy(error = "Could not resume video or recording. The broadcast remains available to retry.")
+        }
     }
 
     fun goLive(startRecording: () -> String?, onLiveRequested: () -> Unit = {}) = work {
@@ -233,7 +267,7 @@ class SetupViewModel @JvmOverloads constructor(
             ?: throw YouTubeException("No YouTube broadcast is active.")
         youtube.transition(checkedToken(), broadcast.id, broadcast.streamId, YouTubeTransition.COMPLETE)
         onFinished()
-        forgetActiveBroadcast()
+        clearActiveBroadcast()
     }
 
     fun clearBroadcast() {

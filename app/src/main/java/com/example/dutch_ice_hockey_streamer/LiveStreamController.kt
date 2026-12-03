@@ -141,9 +141,9 @@ class LiveStreamController(
         }
     }
 
-    fun stopStream() {
-        pipeline.stopStream()
-        resumeMonitorIfIdle()
+    fun stopStream(keepPrepared: Boolean = false) {
+        pipeline.stopStream(keepPrepared)
+        if (!keepPrepared) resumeMonitorIfIdle()
     }
 
     /** Starts local recording. Returns an error message or null on success. */

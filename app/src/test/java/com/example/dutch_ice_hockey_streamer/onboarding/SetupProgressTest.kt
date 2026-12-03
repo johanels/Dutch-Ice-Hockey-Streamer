@@ -8,7 +8,7 @@ class SetupProgressTest {
     @Test fun progressRoundTripsWithoutCredentials() {
         val progress = SetupProgress(2, false, "channel", "Test channel", true)
         assertEquals(progress, SetupProgress.fromJson(progress.toJson()))
-        assertEquals(setOf("version", "step", "completed", "channelId", "channelName", "useYouTube", "madeForKids"),
+        assertEquals(setOf("version", "step", "completed", "channelId", "channelName", "useYouTube", "madeForKids", "recovery"),
             progress.toJson().keys().asSequence().toSet())
     }
 
@@ -16,6 +16,12 @@ class SetupProgressTest {
         val old = JSONObject("""{"version":1,"step":0,"completed":false,"channelId":"","channelName":"","useYouTube":false}""")
         assertFalse(SetupProgress.fromJson(old).madeForKids)
         assertTrue(SetupProgress.fromJson(SetupProgress(madeForKids = true).toJson()).madeForKids)
+    }
+
+    @Test fun recoveryIdentifiersRoundTripWithoutCredentials() {
+        val progress = SetupProgress(recovery = BroadcastRecovery("channel", "broadcast", "stream"))
+        assertEquals(progress, SetupProgress.fromJson(progress.toJson()))
+        assertThrows(IllegalArgumentException::class.java) { BroadcastRecovery("", "broadcast", "stream") }
     }
 
     @Test fun defaultsAreSkippableAndDoNotEnableYouTube() {

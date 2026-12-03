@@ -45,7 +45,8 @@ This requires Android Studio or the Android SDK, with a compatible JDK and an An
 3. Grant camera and microphone permissions when entering the preview. Check your camera and audio. Video, audio, website/social overlays, music, and recording controls remain in Settings.
 4. With YouTube selected, **Start stream** opens a game picker for your saved division. Select a game card to prepare it and open broadcast setup. To switch an active game, end it in HockeyData settings first. The app attempts to refresh authorization and load scheduled broadcasts; if Google requires interaction or the channel does not match, use **YouTube Settings** to reconnect. Set the audience for new broadcasts there (default **Not made for kids**).
 5. Review the channel, title, description and visibility, then choose **Create and start streaming**, or select a scheduled broadcast card. New broadcasts default to **Unlisted** (anyone with the link can watch) and disable auto-start and auto-stop; use **Private** for confidential tests. The app rejects existing broadcasts with auto-start enabled or a YouTube monitor enabled. Sending video does not go live: the local camera preview remains available; it is not YouTube's monitor preview. When YouTube has received the stream, choose **Go live and record** and confirm. Check YouTube Studio for the broadcast's actual status; a failed or interrupted request may still have succeeded.
-6. Confirm **Stop stream** to request completion on YouTube and stop local video and recording. If YouTube cannot be reached, an option stops locally, but does not end the broadcast on YouTube; end it in Studio. If the app is stopped or loses its connection, verify the broadcast in Studio.
+6. If the YouTube connection drops, the app keeps recording and retries while it remains open, with delays up to 30 seconds. YouTube may end a broadcast during a long interruption; verify its status in Studio. After an unexpected app closure, **Start stream** offers to resume the saved broadcast. The app checks its channel, lifecycle and stream binding, then starts a new recording if it is still live. The interrupted recording may be incomplete or unplayable. If Google requires consent, reconnect through YouTube Settings.
+7. Confirm **Stop stream** to request completion on YouTube and stop local video and recording. If YouTube cannot be reached, an option stops locally, but does not end the broadcast on YouTube; end it in Studio. Forgetting a saved broadcast only clears local recovery information; it does not end it on YouTube.
 
 With a hockey game prepared/selected, new broadcasts prefill an editable
 `🏒Home Team vs Away Team🏒` title and description with teams, available competition,
@@ -89,8 +90,9 @@ are refresh/observation times, not the exact wall-clock times of those events.
 Entries during a connected stream also include `stream=HH:MM:SS`.
 For manual RTMP this starts at each successful connection. For a managed YouTube
 broadcast it starts when YouTube accepts the live-transition request, which is
-an approximation rather than the actual video start. Account for delays and
-reconnects before using the entries as chapter timestamps.
+an approximation rather than the actual video start. It continues during an
+in-process reconnect but restarts after the app is reopened and a live broadcast
+is resumed. Account for delays and restarts before using the entries as chapter timestamps.
 The phone's wall clock must be correct; logging does not synchronize it.
 
 Logs are stored privately on the device, excluded from backup, and are not uploaded

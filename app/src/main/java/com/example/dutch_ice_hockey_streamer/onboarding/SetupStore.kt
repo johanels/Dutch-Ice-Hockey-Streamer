@@ -7,13 +7,23 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
+data class BroadcastRecovery(val channelId: String, val broadcastId: String, val streamId: String) {
+    init { require(channelId.isNotBlank() && broadcastId.isNotBlank() && streamId.isNotBlank()) }
+    fun toJson() = JSONObject().put("channelId", channelId).put("broadcastId", broadcastId).put("streamId", streamId)
+    companion object {
+        fun fromJson(json: JSONObject) = BroadcastRecovery(
+            json.getString("channelId"), json.getString("broadcastId"), json.getString("streamId"))
+    }
+}
+
 data class SetupProgress(
     val step: Int = 0,
     val completed: Boolean = false,
     val channelId: String = "",
     val channelName: String = "",
     val useYouTube: Boolean = false,
-    val madeForKids: Boolean = false
+    val madeForKids: Boolean = false,
+    val recovery: BroadcastRecovery? = null
 ) {
     init {
         require(step in 0..3)
@@ -24,13 +34,15 @@ data class SetupProgress(
         .put("version", 1).put("step", step).put("completed", completed)
         .put("channelId", channelId).put("channelName", channelName).put("useYouTube", useYouTube)
         .put("madeForKids", madeForKids)
+        .put("recovery", recovery?.toJson() ?: JSONObject.NULL)
 
     companion object {
         fun fromJson(json: JSONObject): SetupProgress {
             require(json.getInt("version") == 1) { "Unsupported setup version" }
             return SetupProgress(json.getInt("step"), json.getBoolean("completed"),
                 json.getString("channelId"), json.getString("channelName"), json.getBoolean("useYouTube"),
-                if (json.has("madeForKids")) json.getBoolean("madeForKids") else false)
+                if (json.has("madeForKids")) json.getBoolean("madeForKids") else false,
+                json.optJSONObject("recovery")?.let(BroadcastRecovery::fromJson))
         }
     }
 }

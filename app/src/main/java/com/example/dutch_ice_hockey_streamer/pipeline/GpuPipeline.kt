@@ -66,7 +66,7 @@ class GpuPipeline(
     @Volatile
     private var stopRequested = false
 
-    private val connectChecker = PipelineConnectChecker(listener, ::isStopRequested, ::onNetworkSend)
+    private val connectChecker = PipelineConnectChecker(listener, ::isStopRequested, ::onNetworkSend, ::streamConnected)
 
     private val publisher: RtmpPublisher = RtmpPublisher(connectChecker)
 
@@ -77,6 +77,10 @@ class GpuPipeline(
     }
 
     private fun isStopRequested() = stopRequested
+    private fun streamConnected() {
+        videoEncoder.requestKeyFrame()
+        listener.onStreamConnected()
+    }
 
     private fun onNetworkSend(sendBps: Long, totalBytes: Long) {
         _streamMetrics.value = _streamMetrics.value.copy(
@@ -351,10 +355,10 @@ class GpuPipeline(
         }
     }
 
-    fun stopStream() {
+    fun stopStream(keepPrepared: Boolean = false) {
         stopRequested = true
         publisher.disconnect()
-        stopIfIdle()
+        if (!keepPrepared) stopIfIdle()
     }
 
     fun startLocalReplayBuffer(): String? {
@@ -743,7 +747,8 @@ class GpuPipeline(
 private class PipelineConnectChecker(
     private val listener: GpuPipeline.Listener,
     private val stopRequested: () -> Boolean,
-    private val onNetworkSend: (sendBps: Long, totalBytes: Long) -> Unit
+    private val onNetworkSend: (sendBps: Long, totalBytes: Long) -> Unit,
+    private val onConnected: () -> Unit
 ) : ConnectChecker {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -753,7 +758,7 @@ private class PipelineConnectChecker(
 
     override fun onConnectionStarted(url: String) = Unit
 
-    override fun onConnectionSuccess() = onMain { listener.onStreamConnected() }
+    override fun onConnectionSuccess() = onMain { onConnected() }
 
     override fun onConnectionFailed(reason: String) = onMain { listener.onStreamFailed(reason) }
 

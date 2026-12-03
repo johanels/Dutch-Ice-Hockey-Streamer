@@ -24,7 +24,8 @@ data class YouTubeBroadcast(
     val streamId: String,
     val autoStart: Boolean?,
     val monitorEnabled: Boolean? = null,
-    val scheduledStartTime: String = ""
+    val scheduledStartTime: String = "",
+    val lifecycleStatus: String = ""
 )
 
 fun YouTubeBroadcast.requireLocalPreview() {
@@ -76,6 +77,13 @@ class YouTubeClient(
             }
         } while (page.isNotBlank())
         return result
+    }
+
+    suspend fun broadcast(token: String, id: String): YouTubeBroadcast {
+        val items = request(token, "liveBroadcasts", mapOf("part" to "snippet,status,contentDetails", "id" to id))
+            .getJSONArray("items")
+        if (items.length() != 1) throw YouTubeException("The saved broadcast is unavailable. Check YouTube Studio.")
+        return parseBroadcast(items.getJSONObject(0))
     }
 
     suspend fun create(
@@ -208,7 +216,8 @@ class YouTubeClient(
             json.getJSONObject("contentDetails").optJSONObject("monitorStream")
                 ?.takeIf { it.has("enableMonitorStream") }
                 ?.getBoolean("enableMonitorStream"),
-            json.getJSONObject("snippet").optString("scheduledStartTime"))
+            json.getJSONObject("snippet").optString("scheduledStartTime"),
+            json.getJSONObject("status").optString("lifeCycleStatus"))
 
         fun errorMessage(status: Int, body: String): String {
             val reason = try {

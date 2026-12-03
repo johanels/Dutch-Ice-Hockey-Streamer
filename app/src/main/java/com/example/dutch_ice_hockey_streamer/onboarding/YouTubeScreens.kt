@@ -67,7 +67,7 @@ fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
 }
 
 @Composable
-fun rememberSilentYouTubeAuthorization(model: SetupViewModel): () -> Unit {
+fun rememberSilentYouTubeAuthorization(model: SetupViewModel, loadScheduled: Boolean = true): () -> Unit {
     val context = LocalContext.current
     val client = remember(context) { Identity.getAuthorizationClient(context) }
     return {
@@ -78,7 +78,7 @@ fun rememberSilentYouTubeAuthorization(model: SetupViewModel): () -> Unit {
                 if (result.hasResolution() || YOUTUBE_SCOPE !in result.grantedScopes || result.accessToken.isNullOrBlank()) {
                     model.silentAuthorizationNeedsSettings()
                 } else {
-                    model.authorized(result.accessToken, loadScheduled = true)
+                    model.authorized(result.accessToken, loadScheduled = loadScheduled)
                 }
             }.addOnFailureListener {
                 model.silentAuthorizationNeedsSettings()
@@ -161,8 +161,7 @@ fun YouTubeBroadcastScreen(
     LaunchedEffect(state.destination, state.busy) {
         val destination = state.destination
         if (destination != null && !state.busy) {
-            model.activateBroadcast()
-            onStart(destination)
+            model.activateBroadcast(onStart)
         }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()

@@ -96,6 +96,11 @@ class StreamingViewModel @JvmOverloads constructor(
 
     private val _isStreamConnecting = MutableStateFlow(false)
     val isStreamConnecting: StateFlow<Boolean> = _isStreamConnecting.asStateFlow()
+    private val _isReconnecting = MutableStateFlow(false)
+    val isReconnecting = _isReconnecting.asStateFlow()
+    private var youtubeConnection: RtmpConnection? = null
+    private val youtubeRetry = YouTubeRetry(viewModelScope)
+    private var resumeLogWhenConnected = false
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val screenshotFiles = ScreenshotFiles(application)
@@ -166,7 +171,13 @@ class StreamingViewModel @JvmOverloads constructor(
     /** Stream lifecycle events; internal so device tests can drive the real streaming state. */
     internal val streamEvents: LiveStreamController.Listener = object : LiveStreamController.Listener {
         override fun onStreamConnected() {
+            youtubeRetry.cancel()
+            _isReconnecting.value = false
             if (activeConnectionTitle == "YouTube") {
+                if (resumeLogWhenConnected) {
+                    Log.streamConnected()
+                    resumeLogWhenConnected = false
+                }
                 Log.i(TAG, "YouTube ingestion connected; broadcast has not necessarily started")
             } else {
                 Log.streamConnected()
@@ -177,11 +188,10 @@ class StreamingViewModel @JvmOverloads constructor(
                 "Connected to YouTube (check broadcast status)" else "Live: $activeConnectionTitle"
         }
 
-        override fun onStreamFailed(reason: String) = reportStreamError(reason)
+        override fun onStreamFailed(reason: String) = handleConnectionLoss(reason)
 
         override fun onStreamDisconnected() {
-            liveStream.stopStream()
-            reportStreamError("Disconnected from server")
+            handleConnectionLoss("Disconnected from server")
         }
 
         override fun onRecordingError(reason: String) {
@@ -191,8 +201,10 @@ class StreamingViewModel @JvmOverloads constructor(
         }
 
         override fun onEncoderError(reason: String) {
+            cancelYouTubeRetry()
             Log.e(TAG, "Encoder error: $reason")
             liveStream.stopLocalReplayBuffer()
+            liveStream.stopStream()
             if (_isRecording.value) stopRecording()
             reportStreamError("Encoder error: $reason")
         }
@@ -465,6 +477,7 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     fun stopStreamingAndRecording() {
+        cancelYouTubeRetry()
         if (_isStreaming.value || _isStreamConnecting.value) {
             liveStream.stopStream()
             Log.streamStopped()
@@ -482,9 +495,13 @@ class StreamingViewModel @JvmOverloads constructor(
             _messages.tryEmit("Select H.264 in Video settings before streaming to YouTube.")
             return false
         }
-        startConnection(RtmpConnection("youtube", "YouTube", destination.url, destination.key))
+        youtubeConnection = RtmpConnection("youtube", "YouTube", destination.url, destination.key)
+        startConnection(checkNotNull(youtubeConnection))
+        if (!_isStreamConnecting.value) cancelYouTubeRetry()
         return _isStreamConnecting.value
     }
+
+    fun startRecordingForResume(): String? = if (_isRecording.value) null else startRecording()
 
     fun startRecordingForGoLive(): String? {
         if (!_isStreaming.value) return "The YouTube video connection is not active."
@@ -494,6 +511,11 @@ class StreamingViewModel @JvmOverloads constructor(
     fun onYouTubeLiveRequested() {
         Log.streamConnected()
         Log.i(TAG, "YouTube live transition accepted; logged elapsed time is approximate")
+    }
+
+    fun onYouTubeBroadcastResumed() {
+        resumeLogWhenConnected = true
+        Log.w(TAG, "Broadcast resume requested; stream elapsed logging restarts after ingestion reconnects")
     }
 
     private fun startConnection(connection: RtmpConnection) {
@@ -507,11 +529,46 @@ class StreamingViewModel @JvmOverloads constructor(
             "size=${current.videoSize} fps=${current.framerate} codec=${current.codec}")
         val error = liveStream.startStream(url, current, liveStream.sensorFps(current))
         if (error != null) {
-            reportStreamError(error)
+            if (_isReconnecting.value) scheduleYouTubeRetry(error) else reportStreamError(error)
             return
         }
         _isStreamConnecting.value = true
         _streamStatus.value = "Connecting to ${connection.title}…"
+    }
+
+    private fun handleConnectionLoss(reason: String) {
+        if (youtubeConnection == null) {
+            liveStream.stopStream()
+            reportStreamError(reason)
+            return
+        }
+        if (reason.contains("Authentication rejected", ignoreCase = true)) {
+            cancelYouTubeRetry()
+            liveStream.stopStream(keepPrepared = true)
+            reportStreamError(reason)
+            return
+        }
+        liveStream.stopStream(keepPrepared = true)
+        scheduleYouTubeRetry(reason)
+    }
+
+    private fun scheduleYouTubeRetry(reason: String) {
+        if (youtubeConnection == null) return
+        _isStreaming.value = false
+        _isStreamConnecting.value = true
+        _isReconnecting.value = true
+        youtubeRetry.schedule(onWaiting = { attempt, wait ->
+            Log.w(TAG, "YouTube connection lost; retry $attempt in ${wait / 1000}s: $reason")
+            _streamStatus.value = "Reconnecting to YouTube…"
+            _messages.tryEmit("YouTube connection lost. Retrying in ${wait / 1000}s.")
+        }, onRetry = { youtubeConnection?.let(::startConnection) })
+    }
+
+    private fun cancelYouTubeRetry() {
+        youtubeRetry.cancel()
+        youtubeConnection = null
+        resumeLogWhenConnected = false
+        _isReconnecting.value = false
     }
 
     fun toggleRecording() {
@@ -554,6 +611,7 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     fun onCameraBindFailed(reason: String) {
+        cancelYouTubeRetry()
         Log.e(TAG, "Camera bind failed: $reason")
         liveStream.stopLocalReplayBuffer()
         liveStream.stopStream()
@@ -620,6 +678,7 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     override fun onCleared() {
+        cancelYouTubeRetry()
         Log.i(TAG, "Streaming owner released")
         liveStream.release()
     }

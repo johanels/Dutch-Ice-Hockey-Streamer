@@ -81,11 +81,14 @@ class MainActivity : ComponentActivity() {
                     var permissionsRequested by rememberSaveable { mutableStateOf(false) }
                     val setupState by setup.state.collectAsState()
                     val connected by viewModel.isStreaming.collectAsState()
+                    val reconnecting by viewModel.isReconnecting.collectAsState()
                     var confirmGoLive by remember { mutableStateOf(false) }
                     var confirmLocalStop by remember { mutableStateOf(false) }
                     var confirmFinishDisconnected by remember { mutableStateOf(false) }
+                    var confirmForgetRecovery by remember { mutableStateOf(false) }
                     val authorizeYouTube = rememberYouTubeAuthorization(setup)
                     val refreshYouTube = rememberSilentYouTubeAuthorization(setup)
+                    val refreshYouTubeRecovery = rememberSilentYouTubeAuthorization(setup, loadScheduled = false)
                     LaunchedEffect(setupState.loaded) {
                         if (setupState.loaded && currentScreen == "loading") {
                             currentScreen = if (setupState.progress.completed) "preview" else "onboarding"
@@ -112,6 +115,8 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             "youtubeForStream" -> if (!setupState.busy) currentScreen = "youtubeBroadcast"
+                            "youtubeRecovery" -> if (!setupState.busy) currentScreen = "preview"
+                            "youtubeRecoverySettings" -> if (!setupState.busy) currentScreen = "youtubeRecovery"
                             "selectStreamGame" -> currentScreen = "preview"
                             "hockeyForStream" -> currentScreen = "selectStreamGame"
                             "preview" -> {
@@ -132,7 +137,7 @@ class MainActivity : ComponentActivity() {
 
                     LaunchedEffect(currentScreen) {
                         AppLog.i("Navigation", "Screen=$currentScreen")
-                        requestedOrientation = if (currentScreen in listOf("preview", "youtubeBroadcast", "selectStreamGame")) {
+                        requestedOrientation = if (currentScreen in listOf("preview", "youtubeBroadcast", "youtubeRecovery", "selectStreamGame")) {
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         } else {
                             ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
@@ -149,7 +154,7 @@ class MainActivity : ComponentActivity() {
                             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
                         }
                         when (currentScreen) {
-                            "preview", "youtubeBroadcast", "selectStreamGame" -> PreviewPermissionGate(
+                            "preview", "youtubeBroadcast", "youtubeRecovery", "selectStreamGame" -> PreviewPermissionGate(
                                 permissions = capturePermissions,
                                 onRequest = ::requestCapturePermissions,
                                 onOpenSettings = {
@@ -163,8 +168,11 @@ class MainActivity : ComponentActivity() {
                                         onNavigateSettings = { currentScreen = "settings" },
                                         onToggleStreaming = {
                                             if (setup.state.value.activeBroadcast != null &&
-                                                !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
+                                                !viewModel.isStreaming.value && viewModel.isStreamConnecting.value) {
                                                 confirmFinishDisconnected = true
+                                            } else if (setup.state.value.progress.recovery != null &&
+                                                !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
+                                                currentScreen = "youtubeRecovery"
                                             } else if (setup.state.value.progress.useYouTube &&
                                                 !viewModel.isStreaming.value && !viewModel.isStreamConnecting.value) {
                                                 setup.clearBroadcast()
@@ -196,6 +204,7 @@ class MainActivity : ComponentActivity() {
                                                 Text(if (setupState.liveRequested)
                                                     "Go-live requested. Verify broadcast status in YouTube Studio."
                                                 else "Local preview; YouTube auto-start is disabled")
+                                                if (reconnecting) Text("Connection lost. Retrying YouTube…")
                                                 setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                                 if (setupState.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                                                 if (!setupState.liveRequested) Button(
@@ -307,11 +316,62 @@ class MainActivity : ComponentActivity() {
                                                     onBack = { setup.clearBroadcast(); currentScreen = "preview" },
                                                     onStart = { destination ->
                                                         currentScreen = "preview"
-                                                        if (!viewModel.startYouTubeStream(destination)) setup.forgetActiveBroadcast()
+                                                        viewModel.startYouTubeStream(destination)
                                                     },
                                                     gameDetails = hockeyState.broadcastDetails())
                                             }
                                         }
+                                    }
+                                    if (currentScreen == "youtubeRecovery") {
+                                        LaunchedEffect(Unit) { refreshYouTubeRecovery() }
+                                        AlertDialog(
+                                            onDismissRequest = { if (!setupState.busy) currentScreen = "preview" },
+                                            title = { Text("Resume YouTube broadcast?") },
+                                            text = {
+                                                Column {
+                                                    Text("The saved broadcast will be checked on YouTube. If it is live, a new local recording will start.")
+                                                    if (setupState.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                                    setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                                    TextButton(enabled = !setupState.busy,
+                                                        onClick = { currentScreen = "youtubeRecoverySettings" }) { Text("YouTube Settings") }
+                                                    TextButton(enabled = !setupState.busy,
+                                                        onClick = { confirmForgetRecovery = true }) { Text("Forget saved broadcast") }
+                                                }
+                                            },
+                                            confirmButton = {
+                                                Button(enabled = setupState.authorized && !setupState.busy,
+                                                    onClick = {
+                                                        setup.resumeBroadcast { destination, live ->
+                                                            val started = viewModel.startYouTubeStream(destination)
+                                                            if (!started) return@resumeBroadcast false
+                                                            val recordingError = if (live) viewModel.startRecordingForResume() else null
+                                                            if (recordingError != null) {
+                                                                viewModel.stopStreamingAndRecording()
+                                                                Toast.makeText(context, "Cannot resume recording: $recordingError", Toast.LENGTH_LONG).show()
+                                                                false
+                                                            } else {
+                                                                if (live) viewModel.onYouTubeBroadcastResumed()
+                                                                currentScreen = "preview"
+                                                                true
+                                                            }
+                                                        }
+                                                    }) { Text("Resume broadcast") }
+                                            },
+                                            dismissButton = { TextButton(enabled = !setupState.busy,
+                                                onClick = { currentScreen = "preview" }) { Text("Cancel") } }
+                                        )
+                                    }
+                                    if (confirmForgetRecovery) {
+                                        AlertDialog(
+                                            onDismissRequest = { confirmForgetRecovery = false },
+                                            title = { Text("Forget saved broadcast?") },
+                                            text = { Text("This does not end the broadcast on YouTube. Check YouTube Studio first.") },
+                                            confirmButton = { TextButton(onClick = {
+                                                confirmForgetRecovery = false
+                                                setup.forgetActiveBroadcast { currentScreen = "preview" }
+                                            }) { Text("Forget") } },
+                                            dismissButton = { TextButton(onClick = { confirmForgetRecovery = false }) { Text("Cancel") } }
+                                        )
                                     }
                                 }
                             }
@@ -328,13 +388,17 @@ class MainActivity : ComponentActivity() {
                                 authorize = authorizeYouTube,
                                 onDone = { currentScreen = "preview" }
                             )
-                            "youtube", "youtubeForStream" -> Column(Modifier.fillMaxSize()
+                            "youtube", "youtubeForStream", "youtubeRecoverySettings" -> Column(Modifier.fillMaxSize()
                                 .safeDrawingPadding().imePadding()
                                 .verticalScroll(androidx.compose.foundation.rememberScrollState())
                                 .padding(16.dp)) {
                                 TextButton(enabled = !setupState.busy,
-                                    onClick = { currentScreen = if (currentScreen == "youtubeForStream") "youtubeBroadcast" else "settings" }) {
-                                    Text(if (currentScreen == "youtubeForStream") "Back to broadcast" else "Back to Settings")
+                                    onClick = { currentScreen = when (currentScreen) {
+                                        "youtubeForStream" -> "youtubeBroadcast"
+                                        "youtubeRecoverySettings" -> "youtubeRecovery"
+                                        else -> "settings"
+                                    } }) {
+                                    Text(if (currentScreen != "youtube") "Back to broadcast" else "Back to Settings")
                                 }
                                 if (setupState.busy) LinearProgressIndicator()
                                 setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }

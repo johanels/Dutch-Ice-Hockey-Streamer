@@ -326,6 +326,58 @@ class SetupDeviceTest {
         assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
     }
 
+    @Test fun recoverySurvivesRestartAndChecksRemoteStatusAndBinding() = runBlocking {
+        val recovery = BroadcastRecovery("channel", "broadcast", "stream")
+        SetupStore(context).save(SetupProgress(completed = true, channelId = "channel",
+            channelName = "Sample", useYouTube = true, recovery = recovery))
+        var status = "live"
+        var streamId = "stream"
+        val requests = mutableListOf<Request>()
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val body = when (request.url.pathSegments.last()) {
+                "channels" -> """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+                "liveBroadcasts" -> """{"items":[{"id":"broadcast","snippet":{"title":"Game"},
+                    "status":{"privacyStatus":"private","lifeCycleStatus":"$status"},
+                    "contentDetails":{"boundStreamId":"$streamId","enableAutoStart":false,
+                    "monitorStream":{"enableMonitorStream":false}}}]}"""
+                "liveStreams" -> """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-key"}}}]}"""
+                else -> error("Unexpected YouTube request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val restored = model(api)
+        assertEquals(recovery, restored.state.value.progress.recovery)
+        compose.runOnUiThread { restored.authorized("fake-token") }
+        withTimeout(5_000) { restored.state.first { it.authorized && !it.busy } }
+        var starts = 0
+        var liveOnResume = false
+        compose.runOnUiThread {
+            restored.resumeBroadcast { _, live -> starts++; liveOnResume = live; true }
+        }
+        withTimeout(5_000) { restored.state.first { it.activeBroadcast != null && !it.busy } }
+        assertTrue(liveOnResume)
+        assertTrue(restored.state.value.liveRequested)
+        assertEquals("broadcast", requests.first { it.url.pathSegments.last() == "liveBroadcasts" }.url.queryParameter("id"))
+        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+        assertFalse(File(context.noBackupFilesDir, "onboarding.json").readText().contains("fake-key"))
+        status = "complete"
+        compose.runOnUiThread { restored.resumeBroadcast { _, _ -> starts++; true } }
+        withTimeout(5_000) { restored.state.first { it.error != null && !it.busy } }
+        assertEquals(1, starts)
+        status = "live"
+        streamId = "other"
+        compose.runOnUiThread { restored.resumeBroadcast { _, _ -> starts++; true } }
+        withTimeout(5_000) { restored.state.first { it.error != null && !it.busy } }
+        assertEquals(1, starts)
+        assertEquals(recovery, SetupStore(context).load().recovery)
+        compose.runOnUiThread { restored.forgetActiveBroadcast() }
+        withTimeout(5_000) { restored.state.first { it.progress.recovery == null && !it.busy } }
+        assertNull(SetupStore(context).load().recovery)
+    }
+
     @Test fun goLiveWaitsForExplicitActionAndRecording() = runBlocking {
         val requests = mutableListOf<Request>()
         val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private"},
@@ -357,6 +409,7 @@ class SetupDeviceTest {
         compose.runOnUiThread { model.prepareBroadcast(model.state.value.broadcasts.single()) }
         withTimeout(5_000) { model.state.first { it.destination != null && !it.busy } }
         compose.runOnUiThread { model.activateBroadcast() }
+        withTimeout(5_000) { model.state.first { it.activeBroadcast != null && !it.busy } }
         assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
         compose.runOnUiThread { model.goLive({ "Recording unavailable" }) }
         withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
