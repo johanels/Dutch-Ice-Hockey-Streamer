@@ -84,6 +84,61 @@ fun StreamGameDialog(
 }
 
 @Composable
+fun ResumeBroadcastDialog(
+    game: HockeyScheduleGame?,
+    busy: Boolean,
+    authorized: Boolean,
+    error: String?,
+    onSettings: () -> Unit,
+    onForget: () -> Unit,
+    onResume: () -> Unit,
+    onCancel: () -> Unit
+) {
+    Dialog(onDismissRequest = { if (!busy) onCancel() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.9f).widthIn(max = 720.dp),
+            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+            Column(Modifier.fillMaxSize().padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = onSettings, enabled = !busy) { Text("YouTube Settings") }
+                    Box(Modifier.weight(1f))
+                    IconButton(onClick = onCancel, enabled = !busy) {
+                        Icon(Icons.Default.Close, contentDescription = "Close")
+                    }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (game != null) {
+                    StreamGameCard(game = game, enabled = false) {}
+                } else {
+                    Card(Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                        Text("Current game is unavailable.",
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                Row(Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onForget, enabled = !busy) {
+                        Text("Forget broadcast")
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Button(onClick = onResume, enabled = authorized && !busy) {
+                        Text("Resume broadcast")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun StreamGameCard(
     game: HockeyScheduleGame,
     enabled: Boolean,

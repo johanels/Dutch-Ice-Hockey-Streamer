@@ -11,6 +11,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -98,6 +99,43 @@ class StreamGameDialogDeviceTest {
         compose.onNodeWithContentDescription("Close").performClick()
         compose.runOnIdle {
             assertEquals(1, settings)
+            assertEquals(1, closed)
+        }
+    }
+
+    @Test fun resumeModalUsesGameCardAndAlignedActions() {
+        var settings = 0
+        var forgot = 0
+        var resumed = 0
+        var closed = 0
+        compose.setContent {
+            MaterialTheme {
+                ResumeBroadcastDialog(
+                    game = game,
+                    busy = false,
+                    authorized = true,
+                    error = null,
+                    onSettings = { settings++ },
+                    onForget = { forgot++ },
+                    onResume = { resumed++ },
+                    onCancel = { closed++ })
+            }
+        }
+        compose.onNodeWithText("Home vs\nAway").assertExists()
+        compose.onNodeWithText("Sample rink", substring = true).assertExists()
+        val image = compose.onNode(hasAnyDescendant(hasText("YouTube Settings")) and
+            hasAnyDescendant(hasText("Resume broadcast"))).captureToImage().asAndroidBitmap()
+        val file = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "resume-broadcast-modal.png")
+        file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        compose.onNodeWithText("YouTube Settings").performClick()
+        compose.onNodeWithText("Forget broadcast").performClick()
+        compose.onNodeWithText("Resume broadcast").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.runOnIdle {
+            assertEquals(1, settings)
+            assertEquals(1, forgot)
+            assertEquals(1, resumed)
             assertEquals(1, closed)
         }
     }

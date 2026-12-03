@@ -49,6 +49,7 @@ import com.example.dutch_ice_hockey_streamer.ui.theme.WhoElsStreamerTheme
 import com.example.dutch_ice_hockey_streamer.onboarding.*
 import com.example.dutch_ice_hockey_streamer.youtube.broadcastDetails
 import com.example.dutch_ice_hockey_streamer.youtube.StreamGameDialog
+import com.example.dutch_ice_hockey_streamer.youtube.ResumeBroadcastDialog
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 import kotlinx.coroutines.launch
 
@@ -393,41 +394,33 @@ class MainActivity : ComponentActivity() {
                                     }
                                     if (currentScreen == "youtubeRecovery") {
                                         LaunchedEffect(Unit) { refreshYouTubeRecovery() }
-                                        AlertDialog(
-                                            onDismissRequest = { if (!setupState.busy) currentScreen = "preview" },
-                                            title = { Text("Resume YouTube broadcast?") },
-                                            text = {
-                                                Column {
-                                                    Text("The saved broadcast will be checked on YouTube. If it is live, a new local recording will start.")
-                                                    if (setupState.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                                    setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                                    TextButton(enabled = !setupState.busy,
-                                                        onClick = { currentScreen = "youtubeRecoverySettings" }) { Text("YouTube Settings") }
-                                                    TextButton(enabled = !setupState.busy,
-                                                        onClick = { confirmForgetRecovery = true }) { Text("Forget saved broadcast") }
+                                        val hockey: HockeyDiscoveryViewModel =
+                                            androidx.lifecycle.viewmodel.compose.viewModel()
+                                        val hockeyState by hockey.state.collectAsState()
+                                        ResumeBroadcastDialog(
+                                            game = hockeyState.prepared?.game,
+                                            busy = setupState.busy,
+                                            authorized = setupState.authorized,
+                                            error = setupState.error,
+                                            onSettings = { currentScreen = "youtubeRecoverySettings" },
+                                            onForget = { confirmForgetRecovery = true },
+                                            onResume = {
+                                                setup.resumeBroadcast { destination, live ->
+                                                    val started = viewModel.startYouTubeStream(destination)
+                                                    if (!started) return@resumeBroadcast false
+                                                    val recordingError = if (live) viewModel.startRecordingForResume() else null
+                                                    if (recordingError != null) {
+                                                        viewModel.stopStreamingAndRecording()
+                                                        Toast.makeText(context, "Cannot resume recording: $recordingError", Toast.LENGTH_LONG).show()
+                                                        false
+                                                    } else {
+                                                        if (live) viewModel.onYouTubeBroadcastResumed()
+                                                        currentScreen = "preview"
+                                                        true
+                                                    }
                                                 }
                                             },
-                                            confirmButton = {
-                                                Button(enabled = setupState.authorized && !setupState.busy,
-                                                    onClick = {
-                                                        setup.resumeBroadcast { destination, live ->
-                                                            val started = viewModel.startYouTubeStream(destination)
-                                                            if (!started) return@resumeBroadcast false
-                                                            val recordingError = if (live) viewModel.startRecordingForResume() else null
-                                                            if (recordingError != null) {
-                                                                viewModel.stopStreamingAndRecording()
-                                                                Toast.makeText(context, "Cannot resume recording: $recordingError", Toast.LENGTH_LONG).show()
-                                                                false
-                                                            } else {
-                                                                if (live) viewModel.onYouTubeBroadcastResumed()
-                                                                currentScreen = "preview"
-                                                                true
-                                                            }
-                                                        }
-                                                    }) { Text("Resume broadcast") }
-                                            },
-                                            dismissButton = { TextButton(enabled = !setupState.busy,
-                                                onClick = { currentScreen = "preview" }) { Text("Cancel") } }
+                                            onCancel = { currentScreen = "preview" }
                                         )
                                     }
                                     if (confirmForgetRecovery) {
