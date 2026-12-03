@@ -358,6 +358,12 @@ fun MainPreviewScreen(
     val context = LocalContext.current
     val hockeyViewModel: HockeyDiscoveryViewModel = viewModel()
     val hockeyState by hockeyViewModel.state.collectAsState()
+    LaunchedEffect(hockeyState.prepared?.game) {
+        viewModel.updateStreamMatch(
+            hockeyState.prepared?.game?.homeName,
+            hockeyState.prepared?.game?.awayName
+        )
+    }
     var hockeyDialog by remember { mutableStateOf<HockeyOperatorDialog?>(null) }
     val composeView = LocalView.current
     val lifecycleOwner = LocalLifecycleOwner.current

@@ -19,8 +19,6 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import java.io.File
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 private const val CLOCK_TAG = "ClockSync"
 
@@ -105,6 +103,10 @@ class LiveStreamController(
     val replayPlaying get() = pipeline.replayPlaying
     val localReplayState get() = pipeline.localReplayState
     val savedReplays get() = pipeline.savedReplays
+    private var streamMatch: StreamMatch? = null
+    private var recordingSession: StreamStorageSession? = null
+    private val recordingSessions = mutableMapOf<String, StreamStorageSession>()
+    private var replayStartedWithRecording = false
 
     init {
         microphone.setAudioEffect(meteringEffect)
@@ -151,13 +153,27 @@ class LiveStreamController(
     fun startRecording(settings: AppSettings, fps: Int): String? {
         if (isRecording) return null
         prepareIfIdle(settings, fps)?.let { return it }
-        val file = newRecordingFile()
-        return pipeline.startRecording(file.absolutePath).also {
-            if (it != null) {
-                file.delete()
+        val session = StreamStorageSession.create(streamMatch)
+        val startedReplay = !localReplayState.value.enabled
+        pipeline.configureLocalReplayStorage(session)
+        if (startedReplay) {
+            pipeline.startLocalReplayBuffer()?.let {
                 resumeMonitorIfIdle()
+                return "Could not start replay buffer: $it"
             }
         }
+        val file = newRecordingFile(session)
+        val error = pipeline.startRecording(file.absolutePath)
+        if (error != null) {
+            recordingSessions.remove(file.absolutePath)
+            file.delete()
+            if (startedReplay) pipeline.stopLocalReplayBuffer()
+            resumeMonitorIfIdle()
+        } else {
+            recordingSession = session
+            replayStartedWithRecording = startedReplay
+        }
+        return error
     }
 
     /**
@@ -165,9 +181,15 @@ class LiveStreamController(
      * running. The new file starts at the next keyframe, which is requested immediately.
      * Returns the finished file, or null if not recording.
      */
-    fun splitRecording(): File? = pipeline.splitRecording(newRecordingFile().absolutePath)
+    fun splitRecording(): File? {
+        val session = checkNotNull(recordingSession) { "Recording session is unavailable" }
+        val next = newRecordingFile(session)
+        return pipeline.splitRecording(next.absolutePath).also {
+            if (!isRecording) recordingSessions.remove(next.absolutePath)
+        }
+    }
 
-    private fun newRecordingFile(): File {
+    private fun newRecordingFile(session: StreamStorageSession): File {
         val dir = appContext.getExternalFilesDirs(Environment.DIRECTORY_MOVIES)
             .filterNotNull()
             .firstOrNull { candidate ->
@@ -178,13 +200,31 @@ class LiveStreamController(
             ?: appContext.filesDir.also {
                 Log.w("RecordingStorage", "External storage unavailable; using internal storage")
             }
-        val timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss", Locale.ROOT))
-        return File(dir, "$timestamp.mp4")
+        return File(dir, session.recordingName()).also {
+            recordingSessions[it.absolutePath] = session
+        }
+    }
+
+    fun takeRecordingSession(file: File): StreamStorageSession =
+        recordingSessions.remove(file.absolutePath)
+            ?: recordingSession
+            ?: StreamStorageSession.create(streamMatch, LocalDateTime.now())
+
+    fun currentStorageSession(): StreamStorageSession? = recordingSession
+
+    fun setStreamMatch(match: StreamMatch?) {
+        streamMatch = match
+        currentStorageSession()?.let(pipeline::configureLocalReplayStorage)
     }
 
     /** Stops recording and returns the finished MP4 file, if any. */
     fun stopRecording(): File? {
         val file = pipeline.stopRecording()
+        recordingSession = null
+        if (replayStartedWithRecording) {
+            pipeline.stopLocalReplayBuffer()
+            replayStartedWithRecording = false
+        }
         resumeMonitorIfIdle()
         return file
     }
@@ -193,6 +233,8 @@ class LiveStreamController(
 
     fun startLocalReplayBuffer(settings: AppSettings, fps: Int): String? {
         prepareIfIdle(settings, fps)?.let { return it }
+        val session = recordingSession ?: StreamStorageSession.create(streamMatch)
+        pipeline.configureLocalReplayStorage(session)
         return pipeline.startLocalReplayBuffer().also { if (it != null) resumeMonitorIfIdle() }
     }
 

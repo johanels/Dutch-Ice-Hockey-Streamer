@@ -8,6 +8,7 @@ import android.os.SystemClock
 import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import com.example.dutch_ice_hockey_streamer.AppSettings
+import com.example.dutch_ice_hockey_streamer.StreamStorageSession
 import com.example.dutch_ice_hockey_streamer.StreamMetrics
 import com.example.dutch_ice_hockey_streamer.replay.ReplayClip
 import com.example.dutch_ice_hockey_streamer.replay.LocalReplayBuffer
@@ -373,6 +374,10 @@ class GpuPipeline(
         replayVideoFormat?.let(localReplay::setVideoFormat)
         replayAudioFormat?.let(localReplay::setAudioFormat)
         return null
+    }
+
+    fun configureLocalReplayStorage(session: StreamStorageSession) {
+        localReplay.configureStorage(session)
     }
 
     private fun startReplayEncoders(): String? {

@@ -5,7 +5,6 @@ import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
@@ -110,6 +109,16 @@ class StreamingViewModel @JvmOverloads constructor(
         })
     val screenshotStatus = screenshotUploads.status
     private var pendingSaves = 0
+    private var streamMatch: StreamMatch? = null
+
+    fun updateStreamMatch(homeTeam: String?, awayTeam: String?) {
+        streamMatch = if (!homeTeam.isNullOrBlank() && !awayTeam.isNullOrBlank()) {
+            StreamMatch(homeTeam, awayTeam)
+        } else {
+            null
+        }
+        liveStream.setStreamMatch(streamMatch)
+    }
 
 
     fun beginScreenshot(): String? {
@@ -142,7 +151,12 @@ class StreamingViewModel @JvmOverloads constructor(
             try {
                 val saved = withContext(NonCancellable + Dispatchers.IO) {
                     try {
-                        screenshotFiles.save(bitmap, png, quality)
+                        screenshotFiles.save(
+                            bitmap,
+                            png,
+                            quality,
+                            liveStream.currentStorageSession() ?: StreamStorageSession.create(streamMatch)
+                        )
                     } finally {
                         bitmap.recycle()
                     }
@@ -633,14 +647,15 @@ class StreamingViewModel @JvmOverloads constructor(
 
     private fun publishRecording(file: File) {
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) { publishToMovies(file) }
+            val session = liveStream.takeRecordingSession(file)
+            val saved = withContext(Dispatchers.IO) { publishToMovies(file, session) }
             if (saved) Log.i(TAG, "Recording published to Movies file=${file.name}")
             else Log.e(TAG, "Recording publish failed file=${file.name}")
             _messages.tryEmit(if (saved) "Recording saved to Movies" else "Could not save recording")
         }
     }
 
-    private fun publishToMovies(file: File): Boolean {
+    private fun publishToMovies(file: File, session: StreamStorageSession): Boolean {
         if (!file.exists() || file.length() == 0L) {
             file.delete()
             return false
@@ -649,7 +664,7 @@ class StreamingViewModel @JvmOverloads constructor(
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES)
+            put(MediaStore.Video.Media.RELATIVE_PATH, session.mediaPath("Recording"))
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
