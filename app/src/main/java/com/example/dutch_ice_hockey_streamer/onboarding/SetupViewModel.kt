@@ -165,7 +165,13 @@ class SetupViewModel @JvmOverloads constructor(
             broadcast = null, destination = null)
     }
 
-    fun createAndPrepareBroadcast(title: String, privacy: String, description: String) = work {
+    fun createAndPrepareBroadcast(
+        title: String,
+        privacy: String,
+        description: String,
+        thumbnail: ByteArray? = null,
+        thumbnailMime: String? = null
+    ) = work {
         val accessToken = checkedToken()
         if (_state.value.creationNeedsReview) {
             throw YouTubeException("Check YouTube Studio for a previously created broadcast before creating another.")
@@ -174,7 +180,7 @@ class SetupViewModel @JvmOverloads constructor(
         val broadcast = youtube.create(accessToken, title.trim(), privacy, _state.value.progress.madeForKids,
             description.trim(), previewBeforeLive = true)
         _state.value = _state.value.copy(broadcasts = listOf(broadcast) + _state.value.broadcasts)
-        prepareBroadcastInternal(accessToken, broadcast)
+        prepareBroadcastInternal(accessToken, broadcast, thumbnail, thumbnailMime)
         _state.value = _state.value.copy(creationNeedsReview = false)
     }
 
@@ -182,12 +188,21 @@ class SetupViewModel @JvmOverloads constructor(
         _state.value = _state.value.copy(creationNeedsReview = false)
     }
 
-    fun prepareBroadcast(broadcast: YouTubeBroadcast) = work {
+    fun prepareBroadcast(
+        broadcast: YouTubeBroadcast,
+        thumbnail: ByteArray? = null,
+        thumbnailMime: String? = null
+    ) = work {
         val token = checkedToken()
-        prepareBroadcastInternal(token, broadcast)
+        prepareBroadcastInternal(token, broadcast, thumbnail, thumbnailMime)
     }
 
-    private suspend fun prepareBroadcastInternal(token: String, broadcast: YouTubeBroadcast) {
+    private suspend fun prepareBroadcastInternal(
+        token: String,
+        broadcast: YouTubeBroadcast,
+        thumbnail: ByteArray? = null,
+        thumbnailMime: String? = null
+    ) {
         _state.value = _state.value.copy(broadcast = null, destination = null)
         // Re-read before confirmation: visibility/binding may have changed in YouTube Studio.
         val fresh = youtube.broadcasts(token).firstOrNull { it.id == broadcast.id }
@@ -197,6 +212,7 @@ class SetupViewModel @JvmOverloads constructor(
             pendingStreams[fresh.id] ?: youtube.createStream(token).also { pendingStreams[fresh.id] = it }
         }
         if (fresh.streamId.isBlank()) youtube.bind(token, fresh.id, streamId)
+        if (thumbnail != null) youtube.setThumbnail(token, fresh.id, thumbnail, checkNotNull(thumbnailMime))
         val destination = youtube.destination(token, streamId)
         _state.value = _state.value.copy(broadcast = fresh.copy(streamId = streamId), destination = destination)
     }
@@ -265,7 +281,17 @@ class SetupViewModel @JvmOverloads constructor(
     fun finishActiveBroadcast(onFinished: () -> Unit) = work {
         val broadcast = _state.value.activeBroadcast
             ?: throw YouTubeException("No YouTube broadcast is active.")
-        youtube.transition(checkedToken(), broadcast.id, broadcast.streamId, YouTubeTransition.COMPLETE)
+        val accessToken = checkedToken()
+        youtube.transition(accessToken, broadcast.id, broadcast.streamId, YouTubeTransition.COMPLETE)
+        try {
+            youtube.updateDescription(accessToken, broadcast, AppLog.streamEventTimings())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.e("YouTube", "Broadcast ended but description update failed", e)
+            _state.value = _state.value.copy(
+                error = "Broadcast ended, but event timings were not added. Check YouTube Studio; the game log remains available.")
+        }
         onFinished()
         clearActiveBroadcast()
     }

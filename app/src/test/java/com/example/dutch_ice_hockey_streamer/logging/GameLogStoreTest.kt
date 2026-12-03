@@ -25,6 +25,20 @@ class GameLogStoreTest {
         assertTrue(text.contains("period=2 clock=12:34 score=2-1"))
     }
 
+    @Test fun streamEventsExtractOnlyMeaningfulHockeyTimingsInOrder() {
+        val logs = store(temporary.newFolder())
+        logs.beginGame("session", "Home vs Away", 1)
+        logs.write("INFO", "Hockey", "Production preview active=true", 2, 1_000)
+        logs.write("INFO", "Hockey", "Goal scored; score=1-0", 3, 65_000)
+        logs.write("DEBUG", "Hockey", "Frame diagnostic", 4, 66_000)
+        logs.write("INFO", "Hockey", "Penalty added", 5, 123_000)
+        logs.write("INFO", "Setup", "Not a hockey event", 6, 124_000)
+        assertEquals(listOf(
+            "00:01:05 Goal scored; score=1-0",
+            "00:02:03 Penalty added"
+        ), logs.streamEvents())
+    }
+
     @Test fun queuedWritesUseCapturedClockAndZoneNotWorkerClock() {
         val logs = store(temporary.newFolder())
         logs.write("INFO", "Action", "Captured earlier", 100, instant = instant.minusSeconds(5),

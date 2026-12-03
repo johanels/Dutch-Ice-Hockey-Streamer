@@ -150,6 +150,7 @@ fun YouTubeBroadcastScreen(
     onSettings: () -> Unit,
     onBack: () -> Unit,
     onStart: (YouTubeDestination) -> Unit,
+    thumbnail: Pair<ByteArray, String>? = null,
     gameDetails: HockeyBroadcastDetails? = null
 ) {
     val state by model.state.collectAsState()
@@ -179,8 +180,8 @@ fun YouTubeBroadcastScreen(
         if (state.broadcasts.isNotEmpty()) {
             Text("Scheduled broadcasts", style = MaterialTheme.typography.titleMedium)
             state.broadcasts.forEach { broadcast ->
-                OutlinedCard(onClick = { model.prepareBroadcast(broadcast) },
-                    enabled = !state.busy && state.authorized, modifier = Modifier.fillMaxWidth()) {
+                OutlinedCard(onClick = { model.prepareBroadcast(broadcast, thumbnail?.first, thumbnail?.second) },
+                    enabled = !state.busy && state.authorized && thumbnail != null, modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(12.dp)) {
                         Text(broadcast.title, style = MaterialTheme.typography.titleSmall)
                         Text(listOf(scheduledTime(broadcast.scheduledStartTime), broadcast.privacy)
@@ -204,8 +205,10 @@ fun YouTubeBroadcastScreen(
             Text("Check YouTube Studio for a previously created broadcast before creating another.")
             TextButton(enabled = !state.busy, onClick = { reviewCreation = true }) { Text("Create another broadcast") }
         }
-        Button(enabled = !state.busy && state.authorized && title.isNotBlank() && !state.creationNeedsReview,
-            onClick = { model.createAndPrepareBroadcast(title, privacy, description) }) {
+        Button(enabled = !state.busy && state.authorized && title.isNotBlank() &&
+            !state.creationNeedsReview && thumbnail != null,
+            onClick = { model.createAndPrepareBroadcast(
+                title, privacy, description, thumbnail?.first, thumbnail?.second) }) {
             Text("Create and start streaming")
         }
     }

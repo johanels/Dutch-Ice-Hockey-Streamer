@@ -135,6 +135,30 @@ class YouTubeClientTest {
                 fail("Invalid thumbnail must not be sent")
             } catch (_: IllegalArgumentException) { }
         }
+
+        @Test fun descriptionUpdateReplacesOldEventsAndPreservesBase() = runBlocking {
+            client(
+                200 to """{"items":[{"id":"broadcast","snippet":{"title":"Game",
+                    "description":"Base details\n\nStream events\n00:00:10 Edited in Studio","categoryId":"17"}}]}""",
+                200 to """{"id":"broadcast"}"""
+            ).updateDescription("token", YouTubeBroadcast(
+                "broadcast", "Game", "private", "stream", false,
+                description = "Stale local description"),
+                listOf("00:00:20 Goal scored", "00:01:00 Period ended"))
+            assertEquals("PUT", requests[1].method)
+            val body = JSONObject(Buffer().also { requests[1].body!!.writeTo(it) }.readUtf8())
+            assertEquals("/youtube/v3/videos", requests[1].url.encodedPath)
+            assertEquals("Base details\n\nStream events\n00:00:20 Goal scored\n00:01:00 Period ended",
+                body.getJSONObject("snippet").getString("description"))
+            assertEquals("17", body.getJSONObject("snippet").getString("categoryId"))
+        }
+
+        @Test fun descriptionsRespectYouTubeLimit() {
+            val description = descriptionWithEvents("Base", List(200) { "00:00:00 ${"x".repeat(100)}" })
+            assertTrue(description.length <= 5000)
+            assertTrue(description.contains("5,000 character limit"))
+            assertTrue(descriptionWithEvents("x".repeat(5000), listOf("00:00:00 Goal")).length <= 5000)
+        }
         assertEquals(1, requests.size)
     }
 

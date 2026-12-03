@@ -247,6 +247,7 @@ class SetupDeviceTest {
                 "bind" -> { if (bindingAttempts++ == 0) code = 500; """{"id":"broadcast"}""" }
                 "liveStreams" -> if (request.method == "POST") """{"id":"stream"}"""
                     else """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-key"}}}]}"""
+                "set" -> """{"items":[]}"""
                 else -> error("Unexpected YouTube request")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(code).message("Test")
@@ -259,7 +260,8 @@ class SetupDeviceTest {
         withTimeout(5_000) { model.state.first { it.progress.useYouTube && !it.busy } }
         compose.runOnUiThread { model.setMadeForKids(true) }
         withTimeout(5_000) { model.state.first { it.progress.madeForKids && !it.busy } }
-        compose.runOnUiThread { model.createAndPrepareBroadcast("Test", "private", "Details") }
+        compose.runOnUiThread { model.createAndPrepareBroadcast(
+            "Test", "private", "Details", byteArrayOf(1, 2, 3), "image/jpeg") }
         withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
         assertTrue(model.state.value.creationNeedsReview)
         val create = requests.single { it.url.pathSegments.last() == "liveBroadcasts" && it.method == "POST" }
@@ -268,8 +270,11 @@ class SetupDeviceTest {
         assertFalse(body.getJSONObject("contentDetails").getBoolean("enableAutoStart"))
         compose.runOnUiThread { model.createAndPrepareBroadcast("Test", "private", "Details") }
         withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
-        compose.runOnUiThread { model.prepareBroadcast(model.state.value.broadcasts.single()) }
+        compose.runOnUiThread { model.prepareBroadcast(
+            model.state.value.broadcasts.single(), byteArrayOf(1, 2, 3), "image/jpeg") }
         withTimeout(5_000) { model.state.first { it.destination != null && !it.busy } }
+        assertArrayEquals(byteArrayOf(1, 2, 3),
+            Buffer().also { requests.single { it.url.pathSegments.last() == "set" }.body!!.writeTo(it) }.readByteArray())
         assertEquals(1, requests.count { it.url.pathSegments.last() == "liveBroadcasts" && it.method == "POST" })
         assertEquals(1, requests.count { it.url.pathSegments.last() == "liveStreams" && it.method == "POST" })
         assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
@@ -286,6 +291,7 @@ class SetupDeviceTest {
                 "channels" -> """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
                 "liveBroadcasts" -> """{"items":[$broadcast]}"""
                 "liveStreams" -> """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-key"}}}]}"""
+                "set" -> """{"items":[]}"""
                 else -> error("Unexpected YouTube request")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -308,6 +314,7 @@ class SetupDeviceTest {
                             model.authorized("fake-token", loadScheduled = true)
                         },
                         onSettings = {}, onBack = {}, onStart = { starts++ },
+                        thumbnail = byteArrayOf(1, 2, 3) to "image/jpeg",
                         gameDetails = HockeyBroadcastDetails("game", "Home vs Away", "Game details"))
                 }
             }
@@ -394,6 +401,9 @@ class SetupDeviceTest {
                     """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-stream-key"}}}]}"""
                 }
                 "transition" -> """{"id":"broadcast"}"""
+                "videos" -> if (request.method == "GET")
+                    """{"items":[{"id":"broadcast","snippet":{"title":"Test","description":"","categoryId":"17"}}]}"""
+                    else """{"id":"broadcast"}"""
                 else -> error("Unexpected YouTube request")
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
@@ -423,7 +433,13 @@ class SetupDeviceTest {
         compose.runOnUiThread { model.finishActiveBroadcast { stopped++ } }
         withTimeout(5_000) { model.state.first { it.activeBroadcast == null && !it.busy } }
         assertEquals(1, stopped)
-        assertEquals("complete", requests.last().url.queryParameter("broadcastStatus"))
+        assertEquals("complete", requests.single {
+            it.url.pathSegments.last() == "transition" &&
+                it.url.queryParameter("broadcastStatus") == "complete"
+        }.url.queryParameter("broadcastStatus"))
+        assertTrue(requests.any {
+            it.url.pathSegments.last() == "videos" && it.method == "PUT"
+        })
     }
 
     @Test fun youtubeSetupDisplaysSafeEntryAndCapturesActualComponent() {

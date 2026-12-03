@@ -94,6 +94,21 @@ internal class GameLogStore(
         return File(directory, name)
     }
 
+    fun streamEvents(): List<String> {
+        val file = active ?: return emptyList()
+        val pattern = Regex("""stream=(\d{2}:\d{2}:\d{2})\] INFO (Hockey): (.*)""")
+        return file.useLines { lines ->
+            lines.mapNotNull { line ->
+                val match = pattern.find(line) ?: return@mapNotNull null
+                val timing = match.groupValues[1]
+                val message = match.groupValues[3]
+                if (message.startsWith("Prepared backend event") ||
+                    message.startsWith("Production preview active=") ||
+                    message.startsWith("Events refreshed")) null else "$timing $message"
+            }.distinct().toList()
+        }
+    }
+
     private fun gameFiles(): List<File> =
         (directory.listFiles() ?: throw IOException("Cannot list log directory"))
             .filter { it.isFile && isGameLog(it.name) }

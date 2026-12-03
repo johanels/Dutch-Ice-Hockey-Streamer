@@ -15,6 +15,7 @@ import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 const val YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
+internal const val YOUTUBE_EVENT_MARKER = "\n\nStream events\n"
 
 data class YouTubeChannel(val id: String, val name: String)
 data class YouTubeBroadcast(
@@ -25,7 +26,8 @@ data class YouTubeBroadcast(
     val autoStart: Boolean?,
     val monitorEnabled: Boolean? = null,
     val scheduledStartTime: String = "",
-    val lifecycleStatus: String = ""
+    val lifecycleStatus: String = "",
+    val description: String = ""
 )
 
 fun YouTubeBroadcast.requireLocalPreview() {
@@ -163,6 +165,22 @@ class YouTubeClient(
             method = "POST", media = image, mediaType = mimeType)
     }
 
+    suspend fun updateDescription(token: String, broadcast: YouTubeBroadcast, events: List<String>): String {
+        val snippet = request(token, "videos",
+            mapOf("part" to "snippet", "id" to broadcast.id))
+            .getJSONArray("items").let {
+                if (it.length() != 1) throw YouTubeException("The video description could not be reloaded.")
+                it.getJSONObject(0).getJSONObject("snippet")
+            }
+        val description = descriptionWithEvents(snippet.optString("description"), events)
+        val update = JSONObject().put("id", broadcast.id)
+            .put("snippet", JSONObject().put("title", snippet.getString("title"))
+                .put("description", description)
+                .put("categoryId", snippet.getString("categoryId")))
+        request(token, "videos", mapOf("part" to "snippet"), update, method = "PUT")
+        return description
+    }
+
     private suspend fun request(
         token: String,
         endpoint: String,
@@ -181,12 +199,15 @@ class YouTubeClient(
         val request = Request.Builder().url(url.build()).header("Authorization", "Bearer $token")
         when (method) {
             "GET" -> require(body == null)
-            "POST" -> request.post(if (media != null) {
+            "POST", "PUT" -> {
+                val bodyValue = if (media != null) {
                 media.toRequestBody(checkNotNull(mediaType).toMediaType())
             } else {
                 (body?.toString() ?: "").toRequestBody(
                     if (body == null) null else "application/json".toMediaType())
-            })
+                }
+                if (method == "POST") request.post(bodyValue) else request.put(bodyValue)
+            }
             else -> throw IllegalArgumentException("Unsupported YouTube request method")
         }
         try {
@@ -217,7 +238,8 @@ class YouTubeClient(
                 ?.takeIf { it.has("enableMonitorStream") }
                 ?.getBoolean("enableMonitorStream"),
             json.getJSONObject("snippet").optString("scheduledStartTime"),
-            json.getJSONObject("status").optString("lifeCycleStatus"))
+            json.getJSONObject("status").optString("lifeCycleStatus"),
+            json.getJSONObject("snippet").optString("description"))
 
         fun errorMessage(status: Int, body: String): String {
             val reason = try {
@@ -233,6 +255,24 @@ class YouTubeClient(
                 status == 429 -> "YouTube is limiting requests. Wait before retrying."
                 else -> "YouTube request failed (HTTP $status). Check YouTube Studio before retrying changes."
             }
+
         }
     }
+}
+
+internal fun descriptionWithEvents(base: String, events: List<String>): String {
+    val cleanBase = base.substringBefore(YOUTUBE_EVENT_MARKER).trimEnd().take(4_900)
+    if (events.isEmpty()) return cleanBase
+    val prefix = if (cleanBase.isBlank()) "Stream events\n" else "$cleanBase$YOUTUBE_EVENT_MARKER"
+    val notice = "[Additional events omitted: YouTube's 5,000 character limit.]\n"
+    var result = prefix
+    for (event in events) {
+        val line = "$event\n"
+        if (result.length + line.length + notice.length > 5_000) {
+            if (result.length + notice.length <= 5_000) result += notice
+            break
+        }
+        result += line
+    }
+    return result.trimEnd()
 }

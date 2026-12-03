@@ -234,6 +234,8 @@ class StreamingViewModel @JvmOverloads constructor(
 
     /** Camera-to-GL throughput, used by the preview overlay to show where the frames are going. */
     val compositorMetrics: StateFlow<CompositorMetrics> = liveStream.compositorMetrics
+    val lastComposedFrameAtElapsedMillis: Long
+        get() = liveStream.lastComposedFrameAtElapsedMillis
     val replayPlaying = liveStream.replayPlaying
     val localReplayState = liveStream.localReplayState
     val savedReplays = liveStream.savedReplays

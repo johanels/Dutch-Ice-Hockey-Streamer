@@ -97,6 +97,7 @@ class LiveStreamController(
 
     val streamMetrics: StateFlow<StreamMetrics> = pipeline.streamMetrics
     val compositorMetrics get() = pipeline.compositorMetrics
+    val lastComposedFrameAtElapsedMillis get() = pipeline.lastComposedFrameAtElapsedMillis
 
     val isStreaming: Boolean get() = pipeline.isStreaming
     val isRecording: Boolean get() = pipeline.isRecording

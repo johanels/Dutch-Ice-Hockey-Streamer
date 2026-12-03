@@ -224,6 +224,7 @@ class GpuPipeline(
 
     /** Camera-to-GL throughput, published so the UI can show where the frames are going. */
     val compositorMetrics = compositor.metrics
+    val lastComposedFrameAtElapsedMillis get() = compositor.lastComposedFrameAtElapsedMillis()
 
     private var videoBitrate = 0
     private var encoderSurface: Surface? = null

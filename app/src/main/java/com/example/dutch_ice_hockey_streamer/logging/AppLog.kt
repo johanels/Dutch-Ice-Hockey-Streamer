@@ -88,6 +88,8 @@ object AppLog {
 
     suspend fun files(): List<LogFileInfo> = onWorker { requireStore().list() }
 
+    suspend fun streamEventTimings(): List<String> = onWorker { requireStore().streamEvents() }
+
     suspend fun export(application: Application, name: String, destination: Uri) = onWorker {
         val file = requireStore().file(name)
         application.contentResolver.openOutputStream(destination, "wt")?.use { output ->

@@ -89,6 +89,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.io.ByteArrayOutputStream
 import kotlin.math.roundToInt
 import kotlin.math.max
 import kotlin.math.min
@@ -349,7 +350,10 @@ fun MainPreviewScreen(
     viewModel: StreamingViewModel,
     onNavigateSettings: () -> Unit,
     onToggleStreaming: () -> Unit = viewModel::toggleStreaming,
-    onStopStreaming: () -> Unit = viewModel::stopStreamingAndRecording
+    onStopStreaming: () -> Unit = viewModel::stopStreamingAndRecording,
+    thumbnailCaptureRequest: Int = 0,
+    onThumbnailCaptured: (ByteArray, String) -> Unit = { _, _ -> },
+    onThumbnailCaptureFailed: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val hockeyViewModel: HockeyDiscoveryViewModel = viewModel()
@@ -438,6 +442,8 @@ fun MainPreviewScreen(
     var pinchZoom by remember { mutableStateOf<Float?>(null) }
     var previewSurfaceViewRef by remember { mutableStateOf<SurfaceView?>(null) }
     var videoCapture by remember { mutableStateOf<VideoCapture<CameraXFrameSource>?>(null) }
+    var cameraBindingAttempt by remember { mutableIntStateOf(0) }
+    var logicalCameraFallbackKey by remember { mutableStateOf<String?>(null) }
     var overlayPollLatencyMs by remember { mutableStateOf<Int?>(null) }
     var lastOverlayPollEnd by remember { mutableDoubleStateOf(0.0) }
     var socialStreamMessageAgeMs by remember { mutableStateOf<Double?>(null) }
@@ -719,7 +725,9 @@ fun MainPreviewScreen(
         appSettings.framerate,
         // The capture only accepts surfaces while the compositor has somewhere to put frames, and
         // CameraX asks for a surface when the use case is bound, so this state is part of the binding.
-        cameraFramesWanted
+        cameraFramesWanted,
+        cameraBindingAttempt,
+        logicalCameraFallbackKey
     ) {
         try {
             val cameraProvider = awaitCameraProvider(context)
@@ -763,10 +771,13 @@ fun MainPreviewScreen(
                 videoCapture = null
                 cameraControl = null
                 cameraInfo = null
+                cameraProvider.unbindAll()
+                delay(150.milliseconds)
+                val usePhysical = logicalCameraFallbackKey != selected?.key
                 val camera = try {
                     cameraProvider.bindToLifecycle(
                         lifecycleOwner,
-                        selected?.selector() ?: defaultSelector,
+                        selected?.selector(usePhysical = usePhysical) ?: defaultSelector,
                         capture
                     )
                 } catch (exc: Exception) {
@@ -805,6 +816,35 @@ fun MainPreviewScreen(
             Log.w("MainPreviewScreen", "Camera provider unavailable", exc)
             viewModel.onCameraBindFailed(exc.message ?: exc.javaClass.simpleName)
         }
+    }
+
+    LaunchedEffect(
+        isResumed,
+        cameraFramesWanted,
+        cameraControl != null,
+        appSettings.cameraId,
+        appSettings.cameraLens
+    ) {
+        if (!isResumed || !cameraFramesWanted || cameraControl == null) return@LaunchedEffect
+        while (isActive) {
+            delay(3_000.milliseconds)
+            if (!isResumed || cameraControl == null) return@LaunchedEffect
+            val lastFrame = viewModel.lastComposedFrameAtElapsedMillis
+            if (lastFrame > 0 && SystemClock.elapsedRealtime() - lastFrame <= 2_500) continue
+            break
+        }
+        if (!isActive) return@LaunchedEffect
+        val selected = cameraOptions.resolve(appSettings.cameraId, appSettings.cameraLens)
+        val usingPhysical = selected?.physicalId != null && logicalCameraFallbackKey != selected.key
+        if (usingPhysical) {
+            Log.w("MainPreviewScreen",
+                "Camera graph stalled on physical camera ${selected.key}; retrying logical camera")
+            logicalCameraFallbackKey = selected.key
+        } else {
+            Log.w("MainPreviewScreen", "Camera graph stalled; rebinding camera")
+            cameraBindingAttempt++
+        }
+        Toast.makeText(context, "Camera preview stalled; reconnecting camera", Toast.LENGTH_LONG).show()
     }
 
     LaunchedEffect(
@@ -848,23 +888,24 @@ fun MainPreviewScreen(
         }
     }
 
-    fun takeScreenshot() {
-        val surfaceView = previewSurfaceViewRef ?: return
+    fun captureCompositedPreview(onCapture: (Bitmap) -> Unit, onFailure: (String) -> Unit) {
+        val surfaceView = previewSurfaceViewRef
+        if (surfaceView == null) {
+            onFailure("Preview unavailable")
+            return
+        }
         if (surfaceView.width <= 0 || surfaceView.height <= 0) {
-            Toast.makeText(context, "Screenshot failed: preview unavailable", Toast.LENGTH_SHORT).show()
+            onFailure("Preview unavailable")
             return
         }
         val (width, height) = GpuPipeline.outputSize(appSettings)
-        val png = appSettings.snapshotFormat.equals("PNG", ignoreCase = true)
-        val quality = appSettings.snapshotQuality
-        val captureId = viewModel.beginScreenshot() ?: return
         // A SurfaceView's pixels cannot be read with getBitmap(), so copy the composited frame out
         // of the surface itself. This is the same image the encoder is receiving, overlays included.
         val captured = createBitmap(surfaceView.width, surfaceView.height, Bitmap.Config.ARGB_8888)
         try {
             PixelCopy.request(surfaceView, captured, { result ->
                 if (result != PixelCopy.SUCCESS) {
-                    viewModel.screenshotCaptureFailed(captureId, "Cannot copy preview (PixelCopy $result)")
+                    onFailure("Cannot copy preview (PixelCopy $result)")
                     captured.recycle()
                     return@request
                 }
@@ -875,11 +916,11 @@ fun MainPreviewScreen(
                     Canvas(composed).drawBitmap(
                         captured, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), null
                     )
-                    viewModel.saveScreenshot(composed, png, quality, captureId)
+                    onCapture(composed)
                     bitmap = null
                 } catch (e: RuntimeException) {
                     Log.e("MainPreviewScreen", "Screenshot composition failed", e)
-                    viewModel.screenshotCaptureFailed(captureId, e.message ?: "Composition failed")
+                    onFailure(e.message ?: "Composition failed")
                 } finally {
                     captured.recycle()
                     bitmap?.recycle()
@@ -888,8 +929,40 @@ fun MainPreviewScreen(
         } catch (e: IllegalArgumentException) {
             captured.recycle()
             Log.e("MainPreviewScreen", "Screenshot preview unavailable", e)
-            viewModel.screenshotCaptureFailed(captureId, e.message ?: "Preview unavailable")
+            onFailure(e.message ?: "Preview unavailable")
         }
+    }
+
+    fun takeScreenshot() {
+        val png = appSettings.snapshotFormat.equals("PNG", ignoreCase = true)
+        val quality = appSettings.snapshotQuality
+        val captureId = viewModel.beginScreenshot() ?: return
+        captureCompositedPreview(
+            onCapture = { viewModel.saveScreenshot(it, png, quality, captureId) },
+            onFailure = {
+                Toast.makeText(context, "Screenshot failed: $it", Toast.LENGTH_SHORT).show()
+                viewModel.screenshotCaptureFailed(captureId, it)
+            })
+    }
+
+    LaunchedEffect(thumbnailCaptureRequest) {
+        if (thumbnailCaptureRequest == 0) return@LaunchedEffect
+        captureCompositedPreview(
+            onCapture = { bitmap ->
+                try {
+                    val output = ByteArrayOutputStream()
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 92, output) || output.size() == 0) {
+                        onThumbnailCaptureFailed("Could not encode thumbnail")
+                    } else {
+                        onThumbnailCaptured(output.toByteArray(), "image/jpeg")
+                    }
+                } catch (e: RuntimeException) {
+                    onThumbnailCaptureFailed(e.message ?: "Could not encode thumbnail")
+                } finally {
+                    bitmap.recycle()
+                }
+            },
+            onFailure = onThumbnailCaptureFailed)
     }
 
     val activeConnection = appSettings.connections

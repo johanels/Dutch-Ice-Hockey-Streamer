@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.Process
+import android.os.SystemClock
 import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import com.example.dutch_ice_hockey_streamer.pipeline.gl.GlCore
@@ -93,6 +94,8 @@ class FrameCompositor(
 
     /** Camera frames signalled but not yet latched; see [onCameraFrameAvailable]. */
     private val pendingCameraFrames = AtomicInteger(0)
+    @Volatile private var lastComposedFrameAtElapsedMillis = 0L
+    fun lastComposedFrameAtElapsedMillis(): Long = lastComposedFrameAtElapsedMillis
 
     @Volatile private var outputWidth = 0
     @Volatile private var outputHeight = 0
@@ -386,6 +389,7 @@ class FrameCompositor(
             latch.await(RELEASE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             thread.quitSafely()
         }
+        lastComposedFrameAtElapsedMillis = 0L
         _metrics.value = CompositorMetrics()
     }
 
@@ -588,6 +592,7 @@ class FrameCompositor(
 
     private fun recordFrame() {
         val now = System.nanoTime()
+        lastComposedFrameAtElapsedMillis = SystemClock.elapsedRealtime()
         if (fpsWindowStartNanos == 0L) {
             fpsWindowStartNanos = now
             return
