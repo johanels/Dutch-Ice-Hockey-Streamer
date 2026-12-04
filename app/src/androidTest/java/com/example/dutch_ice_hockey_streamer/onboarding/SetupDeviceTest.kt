@@ -165,8 +165,8 @@ class SetupDeviceTest {
     @Test fun failedBindingReusesPendingStreamAndNeverTransitionsLive() = runBlocking {
         val requests = mutableListOf<Request>()
         var bindingAttempts = 0
-        val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private"},
-            "contentDetails":{"enableAutoStart":false,"monitorStream":{"enableMonitorStream":false}}}"""
+        val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private","lifeCycleStatus":"ready"},
+            "contentDetails":{"enableAutoStart":false,"monitorStream":{"enableMonitorStream":true}}}"""
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests += request
@@ -236,7 +236,7 @@ class SetupDeviceTest {
         val requests = mutableListOf<Request>()
         var bindingAttempts = 0
         val broadcast = """{"id":"broadcast","snippet":{"title":"Test","scheduledStartTime":"2026-12-02T18:30:00Z"},
-            "status":{"privacyStatus":"private"},"contentDetails":{"enableAutoStart":false,"monitorStream":{"enableMonitorStream":false}}}"""
+            "status":{"privacyStatus":"private","lifeCycleStatus":"ready"},"contentDetails":{"enableAutoStart":false,"monitorStream":{"enableMonitorStream":true}}}"""
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests += request
@@ -283,7 +283,7 @@ class SetupDeviceTest {
     @Test fun modalScansAndSelectingScheduledCardStartsPreviewOnly() = runBlocking {
         val requests = mutableListOf<Request>()
         val broadcast = """{"id":"broadcast","snippet":{"title":"Scheduled hockey","scheduledStartTime":"2026-12-02T18:30:00Z"},
-            "status":{"privacyStatus":"private"},"contentDetails":{"boundStreamId":"stream","enableAutoStart":false,"monitorStream":{"enableMonitorStream":false}}}"""
+            "status":{"privacyStatus":"private","lifeCycleStatus":"ready"},"contentDetails":{"boundStreamId":"stream","enableAutoStart":false,"monitorStream":{"enableMonitorStream":true}}}"""
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests += request
@@ -387,20 +387,25 @@ class SetupDeviceTest {
 
     @Test fun goLiveWaitsForExplicitActionAndRecording() = runBlocking {
         val requests = mutableListOf<Request>()
-        val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private"},
-            "contentDetails":{"boundStreamId":"stream","enableAutoStart":false,"monitorStream":{"enableMonitorStream":false}}}"""
+        var lifecycle = "ready"
+        var ingest = "inactive"
+        fun broadcast() = """{"id":"broadcast","snippet":{"title":"Test"},"status":{"privacyStatus":"private","lifeCycleStatus":"$lifecycle"},
+            "contentDetails":{"boundStreamId":"stream","enableAutoStart":false,"monitorStream":{"enableMonitorStream":true}}}"""
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             requests += request
             val body = when (request.url.pathSegments.last()) {
                 "channels" -> """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
-                "liveBroadcasts" -> """{"items":[$broadcast]}"""
+                "liveBroadcasts" -> """{"items":[${broadcast()}]}"""
                 "liveStreams" -> if (request.url.queryParameter("part") == "status") {
-                    """{"items":[{"status":{"streamStatus":"active"}}]}"""
+                    """{"items":[{"status":{"streamStatus":"$ingest"}}]}"""
                 } else {
                     """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-stream-key"}}}]}"""
                 }
-                "transition" -> """{"id":"broadcast"}"""
+                "transition" -> {
+                    lifecycle = request.url.queryParameter("broadcastStatus")!!
+                    """{"id":"broadcast"}"""
+                }
                 "videos" -> if (request.method == "GET")
                     """{"items":[{"id":"broadcast","snippet":{"title":"Test","description":"","categoryId":"17"}}]}"""
                     else """{"id":"broadcast"}"""
@@ -421,9 +426,21 @@ class SetupDeviceTest {
         compose.runOnUiThread { model.activateBroadcast() }
         withTimeout(5_000) { model.state.first { it.activeBroadcast != null && !it.busy } }
         assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+        compose.runOnUiThread { model.goLive({ fail("Recording must wait for preview"); null }) }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertFalse(model.state.value.liveRequested)
+        compose.runOnUiThread { model.startYouTubePreview() }
+        withTimeout(5_000) { model.state.first { it.busy } }
+        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+        ingest = "active"
+        withTimeout(8_000) { model.state.first { it.previewReady && !it.busy } }
+        assertFalse(model.state.value.liveRequested)
+        assertEquals("testing", requests.single {
+            it.url.pathSegments.last() == "transition"
+        }.url.queryParameter("broadcastStatus"))
         compose.runOnUiThread { model.goLive({ "Recording unavailable" }) }
         withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
-        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+        assertFalse(requests.any { it.url.queryParameter("broadcastStatus") == "live" })
         var recordings = 0
         compose.runOnUiThread { model.goLive({ recordings++; null }) }
         withTimeout(5_000) { model.state.first { it.liveRequested && !it.busy } }

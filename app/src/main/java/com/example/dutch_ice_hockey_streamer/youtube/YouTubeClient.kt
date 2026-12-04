@@ -30,12 +30,9 @@ data class YouTubeBroadcast(
     val description: String = ""
 )
 
-fun YouTubeBroadcast.requireLocalPreview() {
+fun YouTubeBroadcast.requireManualStart() {
     if (autoStart != false) {
         throw YouTubeException("This broadcast has auto-start enabled or its setting is unavailable. Disable auto-start in YouTube Studio or create a new broadcast before sending video.")
-    }
-    if (monitorEnabled != false) {
-        throw YouTubeException("This broadcast's YouTube monitor is enabled or unavailable. Create a new broadcast in the app for the local preview workflow.")
     }
 }
 
@@ -88,6 +85,38 @@ class YouTubeClient(
         return parseBroadcast(items.getJSONObject(0))
     }
 
+    suspend fun preparePreview(token: String, id: String): YouTubeBroadcast {
+        val items = request(token, "liveBroadcasts",
+            mapOf("part" to "snippet,status,contentDetails", "id" to id)).getJSONArray("items")
+        if (items.length() != 1) throw YouTubeException("The selected broadcast is unavailable. Check YouTube Studio.")
+        val resource = items.getJSONObject(0)
+        val broadcast = parseBroadcast(resource)
+        broadcast.requireManualStart()
+        if (broadcast.monitorEnabled == true) return broadcast
+        if (broadcast.lifecycleStatus !in listOf("created", "ready")) {
+            throw YouTubeException("YouTube preview is disabled and cannot be changed in this broadcast's current state. Create a new broadcast with the app.")
+        }
+        val current = resource.getJSONObject("contentDetails")
+        val details = JSONObject()
+        // Updating a part can reset omitted writable properties; keep the existing production
+        // settings, but do not send read-only bindings, timestamps or monitor embed HTML.
+        for (key in listOf("enableAutoStart", "enableAutoStop", "enableDvr", "recordFromStart",
+            "enableEmbed", "enableClosedCaptions", "closedCaptionsType", "projection",
+            "enableLowLatency", "latencyPreference", "enableContentEncryption", "stereoLayout")) {
+            if (current.has(key)) details.put(key, current.get(key))
+        }
+        details.put("monitorStream", JSONObject().put("enableMonitorStream", true)
+            .put("broadcastStreamDelayMs",
+                current.optJSONObject("monitorStream")?.optInt("broadcastStreamDelayMs") ?: 0))
+        request(token, "liveBroadcasts", mapOf("part" to "contentDetails"),
+            JSONObject().put("id", id).put("contentDetails", details), method = "PUT")
+        // Re-read rather than treating an accepted update as proof that preview is enabled.
+        return broadcast(token, id).also {
+            it.requireManualStart()
+            if (it.monitorEnabled != true) throw YouTubeException("YouTube preview is still disabled. Check YouTube Studio before sending video.")
+        }
+    }
+
     suspend fun create(
         token: String,
         title: String,
@@ -109,7 +138,8 @@ class YouTubeClient(
             .put("status", JSONObject().put("privacyStatus", privacy).put("selfDeclaredMadeForKids", madeForKids))
             .put("contentDetails", JSONObject().put("enableAutoStart", !previewBeforeLive)
                 .put("enableAutoStop", !previewBeforeLive)
-                .put("monitorStream", JSONObject().put("enableMonitorStream", false)))
+                .put("monitorStream", JSONObject().put("enableMonitorStream", previewBeforeLive)
+                    .put("broadcastStreamDelayMs", 0)))
         return parseBroadcast(request(token, "liveBroadcasts",
             mapOf("part" to "snippet,status,contentDetails"), json))
     }

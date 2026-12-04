@@ -69,21 +69,76 @@ class YouTubeClientTest {
         val details = body.getJSONObject("contentDetails")
         assertFalse(details.getBoolean("enableAutoStart"))
         assertFalse(details.getBoolean("enableAutoStop"))
-        assertFalse(details.getJSONObject("monitorStream").getBoolean("enableMonitorStream"))
+        assertTrue(details.getJSONObject("monitorStream").getBoolean("enableMonitorStream"))
+        assertEquals(0, details.getJSONObject("monitorStream").getInt("broadcastStreamDelayMs"))
     }
 
-    @Test fun existingBroadcastMustExplicitlyDisableAutostartAndMonitor() {
-        val safe = YouTubeBroadcast("b", "Game", "private", "s", false, false)
-        safe.requireLocalPreview()
+    @Test fun existingBroadcastMustExplicitlyDisableAutostartButAllowMonitor() {
+        val safe = YouTubeBroadcast("b", "Game", "private", "s", false, true)
+        safe.requireManualStart()
+        safe.copy(monitorEnabled = false).requireManualStart()
         val unsafe = listOf(
-            safe.copy(autoStart = true), safe.copy(autoStart = null),
-            safe.copy(monitorEnabled = true), safe.copy(monitorEnabled = null)
+            safe.copy(autoStart = true), safe.copy(autoStart = null)
         )
         unsafe.forEach {
             try {
-                it.requireLocalPreview()
+                it.requireManualStart()
                 fail("Unsafe or unknown settings must not be sent video")
             } catch (_: YouTubeException) { }
+        }
+    }
+
+    @Test fun legacyBroadcastEnablesMonitorWithoutChangingOtherSettings() = runBlocking {
+        val resource = JSONObject(broadcast()).also {
+            it.getJSONObject("status").put("lifeCycleStatus", "ready")
+            it.getJSONObject("contentDetails").put("enableAutoStart", false)
+                .put("enableAutoStop", false).put("enableDvr", true)
+                .put("latencyPreference", "normal").put("boundStreamId", "stream")
+                .put("monitorStream", JSONObject().put("enableMonitorStream", false)
+                    .put("broadcastStreamDelayMs", 0).put("embedHtml", "read-only"))
+        }
+        val enabled = JSONObject(resource.toString()).also {
+            it.getJSONObject("contentDetails").getJSONObject("monitorStream").put("enableMonitorStream", true)
+        }
+        val result = client(
+            200 to """{"items":[$resource]}""",
+            200 to "{}",
+            200 to """{"items":[$enabled]}"""
+        ).preparePreview("token", "broadcast")
+        assertEquals(true, result.monitorEnabled)
+        assertEquals("stream", result.streamId)
+        assertEquals("PUT", requests[1].method)
+        assertEquals("contentDetails", requests[1].url.queryParameter("part"))
+        val details = JSONObject(Buffer().also { requests[1].body!!.writeTo(it) }.readUtf8())
+            .getJSONObject("contentDetails")
+        assertFalse(details.getBoolean("enableAutoStart"))
+        assertFalse(details.getBoolean("enableAutoStop"))
+        assertTrue(details.getBoolean("enableDvr"))
+        assertEquals("normal", details.getString("latencyPreference"))
+        assertFalse(details.has("boundStreamId"))
+        assertFalse(details.getJSONObject("monitorStream").has("embedHtml"))
+        assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
+    }
+
+    @Test fun enabledMonitorNeedsNoUpdateAndUnsafeBroadcastsAreNeverMutated() = runBlocking {
+        for ((autoStart, monitor, status) in listOf(
+            Triple(false, true, "ready"), Triple(true, false, "ready"),
+            Triple(false, false, "live"), Triple(false, false, "testing")
+        )) {
+            requests.clear()
+            val resource = JSONObject(broadcast()).also {
+                it.getJSONObject("status").put("lifeCycleStatus", status)
+                it.getJSONObject("contentDetails").put("enableAutoStart", autoStart)
+                    .put("monitorStream", JSONObject().put("enableMonitorStream", monitor))
+            }
+            try {
+                val ready = client(200 to """{"items":[$resource]}""").preparePreview("token", "broadcast")
+                assertTrue(!autoStart && monitor)
+                assertEquals(true, ready.monitorEnabled)
+            } catch (_: YouTubeException) {
+                assertTrue(autoStart || !monitor)
+            }
+            assertEquals(1, requests.size)
         }
     }
 

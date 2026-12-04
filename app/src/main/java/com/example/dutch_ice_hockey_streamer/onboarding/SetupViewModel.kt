@@ -6,6 +6,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.dutch_ice_hockey_streamer.logging.AppLog
 import com.example.dutch_ice_hockey_streamer.youtube.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -21,6 +24,7 @@ data class SetupState(
     val destination: YouTubeDestination? = null,
     val activeBroadcast: YouTubeBroadcast? = null,
     val liveRequested: Boolean = false,
+    val previewReady: Boolean = false,
     val authorized: Boolean = false,
     val creationNeedsReview: Boolean = false
 )
@@ -33,6 +37,7 @@ class SetupViewModel @JvmOverloads constructor(
     private val _state = MutableStateFlow(SetupState())
     val state = _state.asStateFlow()
     private var token: String? = null
+    private var previewJob: Job? = null
     private val pendingStreams = mutableMapOf<String, String>()
 
     init { retryLoad() }
@@ -205,9 +210,10 @@ class SetupViewModel @JvmOverloads constructor(
     ) {
         _state.value = _state.value.copy(broadcast = null, destination = null)
         // Re-read before confirmation: visibility/binding may have changed in YouTube Studio.
-        val fresh = youtube.broadcasts(token).firstOrNull { it.id == broadcast.id }
-            ?: throw YouTubeException("This broadcast is no longer upcoming. Refresh and choose another.")
-        fresh.requireLocalPreview()
+        val fresh = youtube.preparePreview(token, broadcast.id)
+        if (fresh.lifecycleStatus !in listOf("created", "ready", "testing")) {
+            throw YouTubeException("This broadcast is no longer upcoming. Refresh and choose another.")
+        }
         val streamId = fresh.streamId.ifBlank {
             pendingStreams[fresh.id] ?: youtube.createStream(token).also { pendingStreams[fresh.id] = it }
         }
@@ -222,14 +228,14 @@ class SetupViewModel @JvmOverloads constructor(
         val destination = _state.value.destination ?: return@work
         persist(_state.value.progress.copy(recovery =
             BroadcastRecovery(_state.value.progress.channelId, broadcast.id, broadcast.streamId)))
-        _state.value = _state.value.copy(activeBroadcast = broadcast, liveRequested = false,
+        _state.value = _state.value.copy(activeBroadcast = broadcast, liveRequested = false, previewReady = false,
             broadcast = null, destination = null)
         onActivated(destination)
     }
 
     private suspend fun clearActiveBroadcast() {
         persist(_state.value.progress.copy(recovery = null))
-        _state.value = _state.value.copy(activeBroadcast = null, liveRequested = false)
+        _state.value = _state.value.copy(activeBroadcast = null, liveRequested = false, previewReady = false)
     }
 
     fun forgetActiveBroadcast(onForgotten: () -> Unit = {}) = work {
@@ -244,27 +250,80 @@ class SetupViewModel @JvmOverloads constructor(
             throw YouTubeException("The saved broadcast belongs to another channel. Reconnect that channel in YouTube Settings.")
         }
         val accessToken = checkedToken()
-        val fresh = youtube.broadcast(accessToken, recovery.broadcastId)
+        var fresh = youtube.broadcast(accessToken, recovery.broadcastId)
         if (fresh.streamId != recovery.streamId) {
             throw YouTubeException("The broadcast's stream binding changed. Check YouTube Studio before resuming.")
         }
         val live = when (fresh.lifecycleStatus) {
             "live" -> true
-            "ready", "created", "testing" -> { fresh.requireLocalPreview(); false }
+            "ready", "created", "testing" -> {
+                fresh = youtube.preparePreview(accessToken, fresh.id)
+                false
+            }
             else -> throw YouTubeException("The saved broadcast cannot be resumed (${fresh.lifecycleStatus.ifBlank { "unknown status" }}). Check YouTube Studio.")
         }
         val destination = youtube.destination(accessToken, recovery.streamId)
         if (start(destination, live)) {
-            _state.value = _state.value.copy(activeBroadcast = fresh, liveRequested = live)
+            _state.value = _state.value.copy(activeBroadcast = fresh, liveRequested = live,
+                previewReady = false)
         } else {
             _state.value = _state.value.copy(error = "Could not resume video or recording. The broadcast remains available to retry.")
         }
+    }
+
+    fun cancelYouTubePreview() {
+        val job = previewJob
+        previewJob = null
+        if (job?.isActive == true) {
+            job.cancel()
+            _state.value = _state.value.copy(busy = false, previewReady = false)
+        } else {
+            _state.value = _state.value.copy(previewReady = false)
+        }
+    }
+
+    fun startYouTubePreview() = work {
+        val broadcast = _state.value.activeBroadcast ?: return@work
+        if (_state.value.liveRequested) return@work
+        previewJob = currentCoroutineContext()[Job]
+        val accessToken = checkedToken()
+        _state.value = _state.value.copy(previewReady = false)
+        var testingRequested = false
+        repeat(30) {
+            val fresh = youtube.broadcast(accessToken, broadcast.id)
+            if (fresh.streamId != broadcast.streamId) {
+                throw YouTubeException("The broadcast's stream binding changed. Check YouTube Studio.")
+            }
+            fresh.requireManualStart()
+            if (fresh.monitorEnabled != true) {
+                throw YouTubeException("YouTube preview is disabled. Stop sending video and resume the broadcast to enable it.")
+            }
+            when (fresh.lifecycleStatus) {
+                "testing" -> {
+                    _state.value = _state.value.copy(activeBroadcast = fresh, previewReady = true)
+                    return@work
+                }
+                "ready", "created" -> if (!testingRequested &&
+                    youtube.streamStatus(accessToken, fresh.streamId) == "active") {
+                    // This is private testing, never a request to go live.
+                    youtube.transition(accessToken, fresh.id, fresh.streamId, YouTubeTransition.TESTING)
+                    testingRequested = true
+                }
+                "testStarting" -> Unit
+                else -> throw YouTubeException("YouTube preview is unavailable (${fresh.lifecycleStatus}). Check YouTube Studio.")
+            }
+            delay(2_000)
+        }
+        throw YouTubeException("YouTube preview did not become ready. Check Stream health in Studio, then retry preview.")
     }
 
     fun goLive(startRecording: () -> String?, onLiveRequested: () -> Unit = {}) = work {
         val broadcast = _state.value.activeBroadcast
             ?: throw YouTubeException("No YouTube broadcast is ready.")
         val accessToken = checkedToken()
+        if (!_state.value.previewReady) {
+            throw YouTubeException("Wait for the YouTube preview to become ready before going live.")
+        }
         if (youtube.streamStatus(accessToken, broadcast.streamId) != "active") {
             throw YouTubeException("YouTube has not received an active stream yet. Wait and retry.")
         }

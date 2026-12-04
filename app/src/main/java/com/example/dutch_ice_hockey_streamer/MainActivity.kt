@@ -98,6 +98,13 @@ class MainActivity : ComponentActivity() {
                     val authorizeYouTube = rememberYouTubeAuthorization(setup)
                     val refreshYouTube = rememberSilentYouTubeAuthorization(setup)
                     val refreshYouTubeRecovery = rememberSilentYouTubeAuthorization(setup, loadScheduled = false)
+                    LaunchedEffect(connected, setupState.activeBroadcast?.id) {
+                        if (connected && setupState.activeBroadcast != null && !setupState.liveRequested) {
+                            setup.startYouTubePreview()
+                        } else if (!connected) {
+                            setup.cancelYouTubePreview()
+                        }
+                    }
                     LaunchedEffect(setupState.loaded) {
                         if (setupState.loaded && currentScreen == "loading") {
                             currentScreen = if (setupState.progress.completed) "preview" else "onboarding"
@@ -194,6 +201,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                         onStopStreaming = {
+                                            setup.cancelYouTubePreview()
                                             if (setup.state.value.busy && setup.state.value.activeBroadcast != null) {
                                                 Toast.makeText(context, "Wait for the YouTube request to finish.", Toast.LENGTH_LONG).show()
                                             } else if (setup.state.value.activeBroadcast == null) {
@@ -223,14 +231,21 @@ class MainActivity : ComponentActivity() {
                                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Text(if (setupState.liveRequested)
                                                     "Go-live requested. Verify broadcast status in YouTube Studio."
-                                                else "Local preview; YouTube auto-start is disabled")
+                                                else if (setupState.previewReady) "YouTube private preview ready; not live"
+                                                else "Preparing YouTube private preview; not live")
                                                 if (reconnecting) Text("Connection lost. Retrying YouTube…")
                                                 setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                                                 if (setupState.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                                                 if (!setupState.liveRequested) Button(
-                                                    enabled = connected && !setupState.busy,
+                                                    enabled = connected && setupState.previewReady && !setupState.busy,
                                                     onClick = { confirmGoLive = true }
                                                 ) { Text("Go live and record") }
+                                                if (connected && !setupState.liveRequested &&
+                                                    !setupState.previewReady && !setupState.busy) {
+                                                    TextButton(onClick = { setup.startYouTubePreview() }) {
+                                                        Text("Retry YouTube preview")
+                                                    }
+                                                }
                                                 if (!connected && setupState.liveRequested && !setupState.busy) {
                                                     TextButton(onClick = { confirmFinishDisconnected = true }) {
                                                         Text("End YouTube broadcast")

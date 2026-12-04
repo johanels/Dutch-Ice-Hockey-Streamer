@@ -167,9 +167,14 @@ deleting the saved channel. Keep the preview composed beneath broadcast selectio
 so confirming transmission does not recreate camera use cases.
 
 Broadcast selection reads upcoming events; creation requires explicit title,
-visibility (Unlisted default), audience selection, and confirmation. Creation sets
-auto-start/auto-stop, while existing broadcasts preserve those settings and require
-Studio controls when auto-start is off. Confirm channel/title/visibility before
+visibility (Unlisted default), audience selection, and confirmation. Managed creation
+disables auto-start/auto-stop and enables the private monitor. Existing broadcasts
+must disable auto-start; before ingestion, enable a disabled monitor only in created/
+ready states, preserving other writable production settings and verifying the update.
+Once RTMP connects, wait for active ingest, request `testing` (never `live`), and poll
+for `testing` before enabling the explicit Go live and record action. Surface preview
+timeouts/errors with a retry action; never treat RTMP connectivity as preview readiness.
+Confirm channel/title/visibility before
 sending any video; stopping ingestion is not proof of broadcast completion.
 In-memory pending stream IDs prevent duplicate stream creation on bind retries
 within that process. Ambiguous failures and process death require checking Studio;
