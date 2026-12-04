@@ -10,6 +10,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
+import com.pedro.common.TimeUtils
 import com.pedro.common.VideoCodec
 import com.pedro.encoder.video.VideoEncoderHelper
 import java.nio.ByteBuffer
@@ -48,7 +49,7 @@ class SurfaceVideoEncoder(private val listener: Listener) {
     private var codecType = VideoCodec.H264
     private var configSent = false
     private var formatDelivered = false
-    private var firstTimestampUs = 0L
+    private var timestampOriginUs = 0L
 
     @Volatile
     private var lastTimestampUs = 0L
@@ -160,9 +161,10 @@ class SurfaceVideoEncoder(private val listener: Listener) {
     }
 
     /** Starts the codec and drains its output on a dedicated thread. */
-    fun start(): Boolean {
+    fun start(timestampOriginUs: Long = TimeUtils.getCurrentTimeMicro()): Boolean {
         val activeCodec = codec ?: return false
         if (running) return true
+        this.timestampOriginUs = timestampOriginUs
         try {
             activeCodec.start()
         } catch (e: Exception) {
@@ -175,7 +177,6 @@ class SurfaceVideoEncoder(private val listener: Listener) {
         threadHandler = handler
         configSent = false
         formatDelivered = false
-        firstTimestampUs = 0
         running = true
         handler.post { drainLoop(activeCodec) }
         return true
@@ -246,12 +247,11 @@ class SurfaceVideoEncoder(private val listener: Listener) {
         }
     }
 
-    /** Rebases the surface timestamps onto the first frame so the stream starts near zero. */
+    /** Rebases video onto the same monotonic origin used by the audio encoder. */
     private fun deliver(buffer: ByteBuffer, bufferInfo: MediaCodec.BufferInfo) {
         val raw = bufferInfo.presentationTimeUs
         if (raw <= 0) return
-        if (firstTimestampUs == 0L) firstTimestampUs = raw
-        bufferInfo.presentationTimeUs = maxOf(0, raw - firstTimestampUs)
+        bufferInfo.presentationTimeUs = maxOf(0, raw - timestampOriginUs)
         lastTimestampUs = bufferInfo.presentationTimeUs
         if (!configSent && bufferInfo.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0) {
             configSent = emitConfigFrom(buffer, bufferInfo.size)

@@ -317,15 +317,16 @@ class GpuPipeline(
             stopEncoders()
             return "Audio encoder or microphone could not be initialized"
         }
-        if (!videoEncoder.start()) {
+        val mediaClockOriginUs = TimeUtils.getCurrentTimeMicro()
+        if (!videoEncoder.start(mediaClockOriginUs)) {
             stopEncoders()
             return "Video encoder could not be started"
         }
 
         stopRequested = false
-        // Must be the no-argument start: AudioEncoder.start(resetTs) only resets timestamps, while
-        // BaseEncoder.start() is what starts the codec and flips the encoder to running.
-        audioEncoder.start()
+        // Both encoders subtract the same monotonic origin. Independent zeroing hides an actual
+        // startup gap and leaves YouTube with audio and video on different timelines.
+        audioEncoder.start(mediaClockOriginUs)
         try {
             microphone.start(getMicrophoneData)
         } catch (e: RuntimeException) {
@@ -406,12 +407,18 @@ class GpuPipeline(
                     listener.onReplayError("Local replay audio encoder failed: ${e.diagnosticInfo}")
                 }
             })
-            if (!replayAudioEncoder.prepareAudioEncoder(captureAudioBitrate, captureSampleRate, captureChannels == 2) ||
-                !replayVideoEncoder.start()) {
+            if (!replayAudioEncoder.prepareAudioEncoder(
+                    captureAudioBitrate, captureSampleRate, captureChannels == 2
+                )) {
                 releaseReplayEncoders()
                 return "This phone could not start the additional replay encoders"
             }
-            replayAudioEncoder.start()
+            val mediaClockOriginUs = TimeUtils.getCurrentTimeMicro()
+            if (!replayVideoEncoder.start(mediaClockOriginUs)) {
+                releaseReplayEncoders()
+                return "This phone could not start the additional replay encoders"
+            }
+            replayAudioEncoder.start(mediaClockOriginUs)
             videoSource.setActive(compositor.acceptsFrames)
             return null
         } catch (e: RuntimeException) {
