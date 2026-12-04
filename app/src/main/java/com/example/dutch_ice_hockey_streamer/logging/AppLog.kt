@@ -1,8 +1,10 @@
 package com.example.dutch_ice_hockey_streamer.logging
 
 import android.app.Application
+import android.content.ContentValues
 import android.net.Uri
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,6 +28,7 @@ object AppLog {
     val warning = _warning.asStateFlow()
     @Volatile private var initialized = false
     @Volatile private var streamSince: Long? = null
+    @Volatile private var activeGameLogName: String? = null
 
     fun initialize(application: Application) {
         directory = File(application.noBackupFilesDir, "logs")
@@ -65,6 +68,7 @@ object AppLog {
     suspend fun beginGame(sessionId: String, description: String) = onWorker {
         try {
             requireStore().beginGame(sessionId, description, SystemClock.elapsedRealtime())
+            activeGameLogName = requireStore().activeFile()?.name
         } catch (e: IOException) {
             fail("Could not create or resume game log")
             throw e
@@ -77,6 +81,7 @@ object AppLog {
     suspend fun endGame(reason: String = "GAME END") = onWorker {
         try {
             requireStore().endGame(SystemClock.elapsedRealtime(), reason)
+            activeGameLogName = null
         } catch (e: IOException) {
             fail("Could not finish game log")
             throw e
@@ -89,6 +94,53 @@ object AppLog {
     suspend fun files(): List<LogFileInfo> = onWorker { requireStore().list() }
 
     suspend fun streamEventTimings(): List<String> = onWorker { requireStore().streamEvents() }
+
+    fun currentActiveGameLogName(): String? = activeGameLogName
+
+    suspend fun publishGameToMovies(application: Application, session: com.example.dutch_ice_hockey_streamer.StreamStorageSession): Boolean =
+        onWorker {
+            val source = session.gameLogName?.let(requireStore()::file) ?: return@onWorker false
+            val resolver = application.contentResolver
+            val name = session.logName()
+            val relativePath = session.mediaPath("Recording")
+            var uri: Uri? = resolver.query(
+                MediaStore.Files.getContentUri("external"),
+                arrayOf(MediaStore.Files.FileColumns._ID),
+                "${MediaStore.Files.FileColumns.DISPLAY_NAME}=? AND ${MediaStore.Files.FileColumns.RELATIVE_PATH}=?",
+                arrayOf(name, relativePath),
+                null
+            )?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    Uri.withAppendedPath(
+                        MediaStore.Files.getContentUri("external"),
+                        cursor.getLong(0).toString()
+                    )
+                } else null
+            }
+            var inserted = false
+            if (uri == null) {
+                uri = resolver.insert(MediaStore.Files.getContentUri("external"), ContentValues().apply {
+                    put(MediaStore.Files.FileColumns.DISPLAY_NAME, name)
+                    put(MediaStore.Files.FileColumns.MIME_TYPE, "text/plain")
+                    put(MediaStore.Files.FileColumns.RELATIVE_PATH, relativePath)
+                    put(MediaStore.Files.FileColumns.IS_PENDING, 1)
+                })
+                inserted = uri != null
+            }
+            val destination = uri ?: throw IOException("Cannot create stream log")
+            try {
+                resolver.openOutputStream(destination, "wt")?.use { output ->
+                    source.inputStream().use { it.copyTo(output) }
+                } ?: throw IOException("Cannot open stream log")
+                if (resolver.update(destination, ContentValues().apply {
+                        put(MediaStore.Files.FileColumns.IS_PENDING, 0)
+                    }, null, null) != 1) throw IOException("Cannot publish stream log")
+                true
+            } catch (e: Exception) {
+                if (inserted) resolver.delete(destination, null, null)
+                throw e
+            }
+        }
 
     suspend fun export(application: Application, name: String, destination: Uri) = onWorker {
         val file = requireStore().file(name)

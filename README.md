@@ -94,6 +94,9 @@ device uptime, operator actions, score and period/clock changes, penalties,
 graphics, streaming/recording/replay/music actions, and application diagnostics
 and errors. Backend event changes are logged when observed; their timestamps
 are refresh/observation times, not the exact wall-clock times of those events.
+When a recording or recording section is saved, the detailed game log is also
+saved or refreshed as a `.log` text file in the same
+`Movies/Streams/<date> - <home> vs <away>/Recording` folder.
 Entries during a connected stream also include `stream=HH:MM:SS`.
 For manual RTMP this starts at each successful connection. For a managed YouTube
 broadcast it starts when YouTube accepts the live-transition request, which is

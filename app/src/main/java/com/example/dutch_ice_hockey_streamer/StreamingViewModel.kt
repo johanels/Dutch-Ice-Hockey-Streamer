@@ -651,6 +651,13 @@ class StreamingViewModel @JvmOverloads constructor(
             val saved = withContext(Dispatchers.IO) { publishToMovies(file, session) }
             if (saved) Log.i(TAG, "Recording published to Movies file=${file.name}")
             else Log.e(TAG, "Recording publish failed file=${file.name}")
+            try {
+                if (Log.publishGameToMovies(getApplication(), session)) {
+                    Log.i(TAG, "Game log published to Movies file=${session.logName()}")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Game log publish failed file=${session.logName()}", e)
+            }
             _messages.tryEmit(if (saved) "Recording saved to Movies" else "Could not save recording")
         }
     }

@@ -153,7 +153,10 @@ class LiveStreamController(
     fun startRecording(settings: AppSettings, fps: Int): String? {
         if (isRecording) return null
         prepareIfIdle(settings, fps)?.let { return it }
-        val session = StreamStorageSession.create(streamMatch)
+        val session = StreamStorageSession.create(
+            streamMatch,
+            gameLogName = Log.currentActiveGameLogName()
+        )
         val startedReplay = !localReplayState.value.enabled
         pipeline.configureLocalReplayStorage(session)
         if (startedReplay) {

@@ -13,7 +13,8 @@ data class StreamMatch(val homeTeam: String, val awayTeam: String) {
 
 data class StreamStorageSession(
     val match: StreamMatch,
-    val startedAt: LocalDateTime
+    val startedAt: LocalDateTime,
+    val gameLogName: String? = null
 ) {
     val matchDirectory: String
         get() = "Streams/${startedAt.format(MATCH_DAY_FORMATTER)} - " +
@@ -28,6 +29,8 @@ data class StreamStorageSession(
     fun recordingName(now: LocalDateTime = LocalDateTime.now()): String =
         "${now.format(RECORDING_FILE_FORMATTER)}.mp4"
 
+    fun logName(): String = "${startedAt.format(RECORDING_FILE_FORMATTER)}.log"
+
     fun replayName(now: LocalDateTime = LocalDateTime.now()): String =
         "${now.format(MEDIA_FILE_FORMATTER)}.mp4"
 
@@ -39,10 +42,15 @@ data class StreamStorageSession(
         private val RECORDING_FILE_FORMATTER = DateTimeFormatter.ofPattern("yyMMddHHmmss", Locale.ROOT)
         private val MEDIA_FILE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss", Locale.ROOT)
 
-        fun create(match: StreamMatch?, now: LocalDateTime = LocalDateTime.now()) =
+        fun create(
+            match: StreamMatch?,
+            now: LocalDateTime = LocalDateTime.now(),
+            gameLogName: String? = null
+        ) =
             StreamStorageSession(
                 match ?: StreamMatch("Unknown Home Team", "Unknown Away Team"),
-                now
+                now,
+                gameLogName
             )
 
         private fun safeName(value: String): String {

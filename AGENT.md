@@ -275,6 +275,10 @@ last-modified time, which changes whenever an active game receives an entry.
 Outside-game diagnostics use a separate 2 MiB application log plus one backup.
 Settings > Game logs exports copies through the document picker; those copies
 are user-owned and are not pruned.
+When a recording starts, bind its storage session to the active private game-log
+filename. Each saved recording section refreshes one `.log` copy in that
+session's `Movies/Streams/<game>/Recording` directory. Retain the binding after
+the game ends so a later recording stop can still publish the correct log.
 
 Capture wall time, timezone and device uptime at the event call, not when its
 queued write executes. Connected-stream elapsed time resets on every connection;

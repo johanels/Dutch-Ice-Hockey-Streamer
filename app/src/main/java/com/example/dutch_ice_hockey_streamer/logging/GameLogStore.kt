@@ -94,6 +94,8 @@ internal class GameLogStore(
         return File(directory, name)
     }
 
+    fun activeFile(): File? = active?.takeIf(File::isFile)
+
     fun streamEvents(): List<String> {
         val file = active ?: return emptyList()
         val pattern = Regex("""stream=(\d{2}:\d{2}:\d{2})\] INFO GameEvent: (.*)""")
