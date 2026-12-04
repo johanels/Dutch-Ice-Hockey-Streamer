@@ -111,29 +111,20 @@ class HockeyOperatorDeviceTest {
         }
     }
 
-    @Test fun changingPenaltySideClearsSelectedPlayer() {
-        fun team(id: String, first: String) = JSONObject().put("data",
-            JSONObject().put("teamRoster", JSONArray().put(JSONObject()
-                .put("id", id).put("playerFirstname", first).put("playerLastname", "Player")
-                .put("playerJerseyNr", 4))))
-        val prepared = HockeyPreparedGame(
-            HockeyScheduleGame("game", "division", "h", "a", "Home", "Away",
-                null, null, null, null, false, false),
-            JSONObject(), team("home-id", "Home"), team("away-id", "Away"))
+    @Test fun penaltyUsesNumericJerseyInputAndDurationButtons() {
         var added: Triple<HockeySide, Int, String?>? = null
         compose.setContent {
             MaterialTheme {
-                PenaltyDialog(HockeyDiscoveryState(prepared = prepared, activeGame = HockeyGame("game")),
+                PenaltyDialog(HockeyDiscoveryState(activeGame = HockeyGame("game")),
                     { side, minutes, player -> added = Triple(side, minutes, player) }, {}, {})
             }
         }
-        compose.onNodeWithText("No player selected").performClick()
-        compose.onNodeWithText("Home Player · #4").performClick()
+        compose.onNodeWithText("2").performClick()
+        compose.onNodeWithText("7").performClick()
         compose.onNodeWithText("AWAY").performClick()
-        compose.onNodeWithText("No player selected").assertExists()
         compose.onNodeWithText("4 min").performClick()
         compose.onNode(hasText("Add penalty") and hasClickAction()).performClick()
-        compose.runOnIdle { assertEquals(Triple(HockeySide.AWAY, 4, null), added) }
+        compose.runOnIdle { assertEquals(Triple(HockeySide.AWAY, 4, "27"), added) }
     }
 
     @Test fun eventWarningIsVisibleInspectableAndClearsAfterRecovery() {
@@ -187,7 +178,7 @@ class HockeyOperatorDeviceTest {
                     { _, _, _ -> }, { removed = it }, {})
             }
         }
-        compose.onAllNodes(hasText("Remove") and hasClickAction())[9].performScrollTo().performClick()
+        compose.onAllNodesWithText("HOME · #— · 02:00")[9].performScrollTo().performClick()
         compose.runOnIdle { assertEquals("p10", removed) }
     }
 
@@ -217,11 +208,10 @@ class HockeyOperatorDeviceTest {
                     { _, _, _ -> }, { removed = it }, {})
             }
         }
-        compose.onNodeWithText("HomeOne · #7").performScrollTo().assertExists()
-        compose.onNodeWithText("HomeTwo · #8").performScrollTo().assertExists()
-        compose.onNodeWithText("AwayOne · #7").performScrollTo().assertExists()
-        compose.onNodeWithText("HOME · 04:00 · 4 min").performScrollTo().assertExists()
-        compose.onNode(hasContentDescription("Remove penalty: HOME · 04:00 · 4 min · HomeTwo · #8") and
+        compose.onNodeWithText("HOME · #7 · 02:00").performScrollTo().assertExists()
+        compose.onNodeWithText("HOME · #8 · 04:00").performScrollTo().assertExists()
+        compose.onNodeWithText("AWAY · #7 · 02:00").performScrollTo().assertExists()
+        compose.onNode(hasContentDescription("Clear penalty: HOME · #8 · 04:00") and
             hasClickAction()).performScrollTo().performClick()
         compose.runOnIdle { assertEquals("second", removed) }
     }

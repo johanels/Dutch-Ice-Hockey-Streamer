@@ -138,8 +138,84 @@ device test checks reopening and retention, not actual process-death recovery.
 It is not connected to encoder callbacks or an asynchronous rotation worker;
 production local replay currently uses the bounded encoded-memory ring above.
 
-The launcher opens `SplashActivity`, which opens `MainActivity` directly. It does not
-show a role chooser or create a receiver/streaming session.
+The launcher is `MainActivity`. New installs enter the optional YouTube/HockeyData/
+Branding wizard; an existing settings DataStore or hockey configuration bypasses
+automatic setup. `SetupStore` snapshots this detection before the streaming owner
+initializes settings. Persist setup before changing navigation, preserve existing
+values, and expose rerun plus YouTube destination controls in Settings. Camera and
+microphone permission requests wait until preview entry. Never start a broadcast
+from account linking, onboarding completion, restoration, or a retry.
+
+`MainActivity` observes camera/microphone permissions from the activity result and
+on resume. `PreviewPermissionGate` withholds the entire capture UI until both are
+granted, so neither CameraX binding nor microphone monitoring starts early. Granting
+access composes preview immediately; denial displays retry and App settings actions.
+Music-library permission remains optional and does not participate in this gate.
+
+For a real first-install permission check without touching a configured app, use
+`./gradlew :app:installPermissionTest`. This debug-derived build uses application ID
+`com.example.dutch_ice_hockey_streamer.permissiontest` and independent app storage.
+Skip Google/HockeyData setup: the test package has no production OAuth registration.
+Exercise denial and subsequent approval, then uninstall only this test package.
+
+YouTube uses Google's Android `AuthorizationClient` and explicit authorized-channel
+confirmation. Reauthorize for broadcast selection; do not persist tokens or fetched
+ingestion keys, log authorization results, or embed OAuth JSON/client secrets.
+Setup/channel metadata and registered hockey divisions are stored in no-backup
+files. Selecting a manual RTMP connection disables the YouTube destination without
+deleting the saved channel. Keep the preview composed beneath broadcast selection
+so confirming transmission does not recreate camera use cases.
+
+Broadcast selection reads upcoming events; creation requires explicit title,
+visibility (Unlisted default), audience selection, and confirmation. Managed creation
+disables auto-start/auto-stop and enables the private monitor. Existing broadcasts
+must disable auto-start; before ingestion, enable a disabled monitor only in created/
+ready states, preserving other writable production settings and verifying the update.
+Once RTMP connects, wait for active ingest, request `testing` (never `live`), and poll
+for `testing` before enabling the explicit Go live and record action. Surface preview
+timeouts/errors with a retry action; never treat RTMP connectivity as preview readiness.
+Use `StudioDialog` / `StudioConfirmationDialog` for app-owned setup/operator modals so each
+shares the game picker's panel, spacing, header and actions. Keep creation progress
+outside scrolling form content and disable editing/dismissal during mutations.
+Clear `operationMessage` on completion, failure and cancellation.
+Thumbnail and confirmation headers have centered titles, back and close actions.
+Gate thumbnail PixelCopy on `hockeyThumbnailReady(gameId)`: the current Start
+graphic, matching media version, both decoded API team logos and any branding
+image must be rendered. A timeout/missing logo is an explicit capture failure,
+not permission to capture a placeholder. Keep recapture/use actions outside the
+responsive image area. Channel switching requires explicit authorized selection
+and reloading scheduled broadcasts; never silently accept a mismatched account.
+Show private-preview preparation/errors in a centered modal, not a preview
+banner. When connected preview is ready, pulse the record control orange and
+start recording and request go-live directly on tap, without another confirmation.
+Never auto-start recording or publishing merely because preview becomes ready.
+Stop-stream confirmation is a small centered, content-sized panel with only
+Cancel and Stop buttons, retaining the shared surface color and rounded shape.
+Confirm channel/title/visibility before
+sending any video; stopping ingestion is not proof of broadcast completion.
+In-memory pending stream IDs prevent duplicate stream creation on bind retries
+within that process. Ambiguous failures and process death require checking Studio;
+do not blindly retry mutating requests or silently delete user-owned resources.
+Google account/Brand-channel selection, channel eligibility and real RTMPS streaming
+remain live-account qualification gates, not established by fake HTTP tests.
+
+New-broadcast title/description may prefill from the prepared hockey game, but
+remain editable and require confirmation. Only publish teams, captured competition,
+scheduled time/timezone or explicit TBD, venue and broadcaster. Never serialize
+raw API responses, internal IDs, credentials or rosters into public metadata.
+Competition is captured with preparation and persisted in the session; legacy
+snapshots omit unavailable competition rather than borrow unrelated preferences.
+Preserve draft edits for the same game across recomposition/restoration; selecting
+a different game resets the prefill. Existing YouTube events remain unchanged.
+
+Dependency provenance: `com.google.android.gms:play-services-auth` from Google
+Maven is retained for silent native authorization of existing connections.
+Interactive browser OAuth follows OBS Studio's installed-app model: a separate
+Desktop client, PKCE, and a loopback callback. The Desktop client secret is read
+from ignored `local.properties` at build time; never add it to tracked files,
+logs, or activity notes. Access tokens remain in memory. Browser authorization
+stores its refresh token encrypted with Android Keystore in no-backup storage,
+restores it on startup, and clears it when the user disconnects.
 
 `GpuPipeline` starts independent H.264 and AAC encoders for the local connection. The
 compositor draws the uninterrupted live composite to that encoder before applying any
@@ -201,6 +277,10 @@ last-modified time, which changes whenever an active game receives an entry.
 Outside-game diagnostics use a separate 2 MiB application log plus one backup.
 Settings > Game logs exports copies through the document picker; those copies
 are user-owned and are not pruned.
+When a recording starts, bind its storage session to the active private game-log
+filename. Each saved recording section refreshes one `.log` copy in that
+session's `Movies/Streams/<game>/Recording` directory. Retain the binding after
+the game ends so a later recording stop can still publish the correct log.
 
 Capture wall time, timezone and device uptime at the event call, not when its
 queued write executes. Connected-stream elapsed time resets on every connection;
@@ -211,6 +291,9 @@ normalized graphics parser and are explicitly observation-time records. Omit
 credentials, URLs, raw backend responses and graphic content. Redact URL/secret
 fields in diagnostics and exception stacks. Crash flushing is best effort and
 cannot guarantee pending writes survive an OS kill or power loss.
+Only entries written with `AppLog.gameEvent` may be extracted for a YouTube
+description. Camera, stream, device, navigation and diagnostic records remain
+normal log entries even when they occur during a connected stream.
 
 ### Microphone-driven ice hockey clock
 
@@ -376,7 +459,9 @@ Priorities: baseline hardening → session/source/scene foundation → input/out
 ## 9. Regression and qualification checklist
 
 - Build and JVM tests pass; configuration and settings migrations preserve real user data.
-- Launching the app opens the camera directly; back/rotation/resume are safe.
+- New installs show optional setup; existing installs retain direct preview entry.
+  Back/rotation/resume and rerunning setup preserve completed settings and never
+  start broadcasting. Authorization cancellation/revocation must be actionable.
 - Current replay preserves the complete selected 10 seconds of A/V, 20%-width/height live inset, automatic/manual return and gallery saving.
 - A second replay contains only live footage. Replay/extra-encoder/storage failure does not deliberately terminate healthy RTMP.
 - Clock commands occur on microphone-button transitions/overlay changes, never startup restoration; server eligibility and latest-state retry rules remain intact.

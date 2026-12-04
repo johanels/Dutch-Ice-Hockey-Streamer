@@ -8,6 +8,7 @@ import android.os.SystemClock
 import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import android.view.Surface
 import com.example.dutch_ice_hockey_streamer.AppSettings
+import com.example.dutch_ice_hockey_streamer.StreamStorageSession
 import com.example.dutch_ice_hockey_streamer.StreamMetrics
 import com.example.dutch_ice_hockey_streamer.replay.ReplayClip
 import com.example.dutch_ice_hockey_streamer.replay.LocalReplayBuffer
@@ -66,7 +67,7 @@ class GpuPipeline(
     @Volatile
     private var stopRequested = false
 
-    private val connectChecker = PipelineConnectChecker(listener, ::isStopRequested, ::onNetworkSend)
+    private val connectChecker = PipelineConnectChecker(listener, ::isStopRequested, ::onNetworkSend, ::streamConnected)
 
     private val publisher: RtmpPublisher = RtmpPublisher(connectChecker)
 
@@ -77,6 +78,10 @@ class GpuPipeline(
     }
 
     private fun isStopRequested() = stopRequested
+    private fun streamConnected() {
+        videoEncoder.requestKeyFrame()
+        listener.onStreamConnected()
+    }
 
     private fun onNetworkSend(sendBps: Long, totalBytes: Long) {
         _streamMetrics.value = _streamMetrics.value.copy(
@@ -220,6 +225,7 @@ class GpuPipeline(
 
     /** Camera-to-GL throughput, published so the UI can show where the frames are going. */
     val compositorMetrics = compositor.metrics
+    val lastComposedFrameAtElapsedMillis get() = compositor.lastComposedFrameAtElapsedMillis()
 
     private var videoBitrate = 0
     private var encoderSurface: Surface? = null
@@ -311,15 +317,16 @@ class GpuPipeline(
             stopEncoders()
             return "Audio encoder or microphone could not be initialized"
         }
-        if (!videoEncoder.start()) {
+        val mediaClockOriginUs = TimeUtils.getCurrentTimeMicro()
+        if (!videoEncoder.start(mediaClockOriginUs)) {
             stopEncoders()
             return "Video encoder could not be started"
         }
 
         stopRequested = false
-        // Must be the no-argument start: AudioEncoder.start(resetTs) only resets timestamps, while
-        // BaseEncoder.start() is what starts the codec and flips the encoder to running.
-        audioEncoder.start()
+        // Both encoders subtract the same monotonic origin. Independent zeroing hides an actual
+        // startup gap and leaves YouTube with audio and video on different timelines.
+        audioEncoder.start(mediaClockOriginUs)
         try {
             microphone.start(getMicrophoneData)
         } catch (e: RuntimeException) {
@@ -351,10 +358,10 @@ class GpuPipeline(
         }
     }
 
-    fun stopStream() {
+    fun stopStream(keepPrepared: Boolean = false) {
         stopRequested = true
         publisher.disconnect()
-        stopIfIdle()
+        if (!keepPrepared) stopIfIdle()
     }
 
     fun startLocalReplayBuffer(): String? {
@@ -368,6 +375,10 @@ class GpuPipeline(
         replayVideoFormat?.let(localReplay::setVideoFormat)
         replayAudioFormat?.let(localReplay::setAudioFormat)
         return null
+    }
+
+    fun configureLocalReplayStorage(session: StreamStorageSession) {
+        localReplay.configureStorage(session)
     }
 
     private fun startReplayEncoders(): String? {
@@ -396,12 +407,18 @@ class GpuPipeline(
                     listener.onReplayError("Local replay audio encoder failed: ${e.diagnosticInfo}")
                 }
             })
-            if (!replayAudioEncoder.prepareAudioEncoder(captureAudioBitrate, captureSampleRate, captureChannels == 2) ||
-                !replayVideoEncoder.start()) {
+            if (!replayAudioEncoder.prepareAudioEncoder(
+                    captureAudioBitrate, captureSampleRate, captureChannels == 2
+                )) {
                 releaseReplayEncoders()
                 return "This phone could not start the additional replay encoders"
             }
-            replayAudioEncoder.start()
+            val mediaClockOriginUs = TimeUtils.getCurrentTimeMicro()
+            if (!replayVideoEncoder.start(mediaClockOriginUs)) {
+                releaseReplayEncoders()
+                return "This phone could not start the additional replay encoders"
+            }
+            replayAudioEncoder.start(mediaClockOriginUs)
             videoSource.setActive(compositor.acceptsFrames)
             return null
         } catch (e: RuntimeException) {
@@ -743,7 +760,8 @@ class GpuPipeline(
 private class PipelineConnectChecker(
     private val listener: GpuPipeline.Listener,
     private val stopRequested: () -> Boolean,
-    private val onNetworkSend: (sendBps: Long, totalBytes: Long) -> Unit
+    private val onNetworkSend: (sendBps: Long, totalBytes: Long) -> Unit,
+    private val onConnected: () -> Unit
 ) : ConnectChecker {
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -753,7 +771,7 @@ private class PipelineConnectChecker(
 
     override fun onConnectionStarted(url: String) = Unit
 
-    override fun onConnectionSuccess() = onMain { listener.onStreamConnected() }
+    override fun onConnectionSuccess() = onMain { onConnected() }
 
     override fun onConnectionFailed(reason: String) = onMain { listener.onStreamFailed(reason) }
 

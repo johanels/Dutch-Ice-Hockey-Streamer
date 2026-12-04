@@ -42,6 +42,22 @@ fun SettingsScreen(
         ) {
             item {
                 SettingsCategoryItem(
+                    title = "Setup wizard",
+                    subtitle = "YouTube, HockeyData, and broadcaster branding",
+                    icon = Icons.Default.Checklist,
+                    onClick = { onNavigateSubmenu("onboarding") }
+                )
+            }
+            item {
+                SettingsCategoryItem(
+                    title = "YouTube",
+                    subtitle = "Connect or change channel; choose YouTube or manual RTMP",
+                    icon = Icons.Default.VideoLibrary,
+                    onClick = { onNavigateSubmenu("youtube") }
+                )
+            }
+            item {
+                SettingsCategoryItem(
                     title = "Connections",
                     subtitle = "RTMP servers, URLs, and stream keys",
                     icon = Icons.Default.Wifi,

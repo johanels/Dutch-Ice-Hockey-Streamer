@@ -5,7 +5,6 @@ import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
-import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
@@ -96,6 +95,11 @@ class StreamingViewModel @JvmOverloads constructor(
 
     private val _isStreamConnecting = MutableStateFlow(false)
     val isStreamConnecting: StateFlow<Boolean> = _isStreamConnecting.asStateFlow()
+    private val _isReconnecting = MutableStateFlow(false)
+    val isReconnecting = _isReconnecting.asStateFlow()
+    private var youtubeConnection: RtmpConnection? = null
+    private val youtubeRetry = YouTubeRetry(viewModelScope)
+    private var resumeLogWhenConnected = false
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
     private val screenshotFiles = ScreenshotFiles(application)
@@ -105,6 +109,16 @@ class StreamingViewModel @JvmOverloads constructor(
         })
     val screenshotStatus = screenshotUploads.status
     private var pendingSaves = 0
+    private var streamMatch: StreamMatch? = null
+
+    fun updateStreamMatch(homeTeam: String?, awayTeam: String?) {
+        streamMatch = if (!homeTeam.isNullOrBlank() && !awayTeam.isNullOrBlank()) {
+            StreamMatch(homeTeam, awayTeam)
+        } else {
+            null
+        }
+        liveStream.setStreamMatch(streamMatch)
+    }
 
 
     fun beginScreenshot(): String? {
@@ -137,7 +151,12 @@ class StreamingViewModel @JvmOverloads constructor(
             try {
                 val saved = withContext(NonCancellable + Dispatchers.IO) {
                     try {
-                        screenshotFiles.save(bitmap, png, quality)
+                        screenshotFiles.save(
+                            bitmap,
+                            png,
+                            quality,
+                            liveStream.currentStorageSession() ?: StreamStorageSession.create(streamMatch)
+                        )
                     } finally {
                         bitmap.recycle()
                     }
@@ -166,17 +185,27 @@ class StreamingViewModel @JvmOverloads constructor(
     /** Stream lifecycle events; internal so device tests can drive the real streaming state. */
     internal val streamEvents: LiveStreamController.Listener = object : LiveStreamController.Listener {
         override fun onStreamConnected() {
-            Log.streamConnected()
+            youtubeRetry.cancel()
+            _isReconnecting.value = false
+            if (activeConnectionTitle == "YouTube") {
+                if (resumeLogWhenConnected) {
+                    Log.streamConnected()
+                    resumeLogWhenConnected = false
+                }
+                Log.i(TAG, "YouTube ingestion connected; broadcast has not necessarily started")
+            } else {
+                Log.streamConnected()
+            }
             _isStreamConnecting.value = false
             _isStreaming.value = true
-            _streamStatus.value = "Live: $activeConnectionTitle"
+            _streamStatus.value = if (activeConnectionTitle == "YouTube")
+                "Connected to YouTube (check broadcast status)" else "Live: $activeConnectionTitle"
         }
 
-        override fun onStreamFailed(reason: String) = reportStreamError(reason)
+        override fun onStreamFailed(reason: String) = handleConnectionLoss(reason)
 
         override fun onStreamDisconnected() {
-            liveStream.stopStream()
-            reportStreamError("Disconnected from server")
+            handleConnectionLoss("Disconnected from server")
         }
 
         override fun onRecordingError(reason: String) {
@@ -186,8 +215,10 @@ class StreamingViewModel @JvmOverloads constructor(
         }
 
         override fun onEncoderError(reason: String) {
+            cancelYouTubeRetry()
             Log.e(TAG, "Encoder error: $reason")
             liveStream.stopLocalReplayBuffer()
+            liveStream.stopStream()
             if (_isRecording.value) stopRecording()
             reportStreamError("Encoder error: $reason")
         }
@@ -217,6 +248,8 @@ class StreamingViewModel @JvmOverloads constructor(
 
     /** Camera-to-GL throughput, used by the preview overlay to show where the frames are going. */
     val compositorMetrics: StateFlow<CompositorMetrics> = liveStream.compositorMetrics
+    val lastComposedFrameAtElapsedMillis: Long
+        get() = liveStream.lastComposedFrameAtElapsedMillis
     val replayPlaying = liveStream.replayPlaying
     val localReplayState = liveStream.localReplayState
     val savedReplays = liveStream.savedReplays
@@ -456,6 +489,53 @@ class StreamingViewModel @JvmOverloads constructor(
             reportStreamError("No RTMP connection configured")
             return
         }
+        startConnection(connection)
+    }
+
+    fun stopStreamingAndRecording() {
+        cancelYouTubeRetry()
+        if (_isStreaming.value || _isStreamConnecting.value) {
+            liveStream.stopStream()
+            Log.streamStopped()
+            resetStreamState("Idle")
+        }
+        if (_isRecording.value) stopRecording()
+    }
+
+    fun startYouTubeStream(destination: com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination): Boolean {
+        if (_isStreaming.value || _isStreamConnecting.value) {
+            _messages.tryEmit("Stop the current stream before starting another broadcast.")
+            return false
+        }
+        if (settings.value.codec != "H264") {
+            _messages.tryEmit("Select H.264 in Video settings before streaming to YouTube.")
+            return false
+        }
+        youtubeConnection = RtmpConnection("youtube", "YouTube", destination.url, destination.key)
+        startConnection(checkNotNull(youtubeConnection))
+        if (!_isStreamConnecting.value) cancelYouTubeRetry()
+        return _isStreamConnecting.value
+    }
+
+    fun startRecordingForResume(): String? = if (_isRecording.value) null else startRecording()
+
+    fun startRecordingForGoLive(): String? {
+        if (!_isStreaming.value) return "The YouTube video connection is not active."
+        return if (_isRecording.value) null else startRecording()
+    }
+
+    fun onYouTubeLiveRequested() {
+        Log.streamConnected()
+        Log.i(TAG, "YouTube live transition accepted; logged elapsed time is approximate")
+    }
+
+    fun onYouTubeBroadcastResumed() {
+        resumeLogWhenConnected = true
+        Log.w(TAG, "Broadcast resume requested; stream elapsed logging restarts after ingestion reconnects")
+    }
+
+    private fun startConnection(connection: RtmpConnection) {
+        val current = settings.value
         val url = buildPublishUrl(connection).getOrElse {
             reportStreamError(it.message ?: "Invalid RTMP URL")
             return
@@ -465,11 +545,46 @@ class StreamingViewModel @JvmOverloads constructor(
             "size=${current.videoSize} fps=${current.framerate} codec=${current.codec}")
         val error = liveStream.startStream(url, current, liveStream.sensorFps(current))
         if (error != null) {
-            reportStreamError(error)
+            if (_isReconnecting.value) scheduleYouTubeRetry(error) else reportStreamError(error)
             return
         }
         _isStreamConnecting.value = true
         _streamStatus.value = "Connecting to ${connection.title}…"
+    }
+
+    private fun handleConnectionLoss(reason: String) {
+        if (youtubeConnection == null) {
+            liveStream.stopStream()
+            reportStreamError(reason)
+            return
+        }
+        if (reason.contains("Authentication rejected", ignoreCase = true)) {
+            cancelYouTubeRetry()
+            liveStream.stopStream(keepPrepared = true)
+            reportStreamError(reason)
+            return
+        }
+        liveStream.stopStream(keepPrepared = true)
+        scheduleYouTubeRetry(reason)
+    }
+
+    private fun scheduleYouTubeRetry(reason: String) {
+        if (youtubeConnection == null) return
+        _isStreaming.value = false
+        _isStreamConnecting.value = true
+        _isReconnecting.value = true
+        youtubeRetry.schedule(onWaiting = { attempt, wait ->
+            Log.w(TAG, "YouTube connection lost; retry $attempt in ${wait / 1000}s: $reason")
+            _streamStatus.value = "Reconnecting to YouTube…"
+            _messages.tryEmit("YouTube connection lost. Retrying in ${wait / 1000}s.")
+        }, onRetry = { youtubeConnection?.let(::startConnection) })
+    }
+
+    private fun cancelYouTubeRetry() {
+        youtubeRetry.cancel()
+        youtubeConnection = null
+        resumeLogWhenConnected = false
+        _isReconnecting.value = false
     }
 
     fun toggleRecording() {
@@ -512,6 +627,7 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     fun onCameraBindFailed(reason: String) {
+        cancelYouTubeRetry()
         Log.e(TAG, "Camera bind failed: $reason")
         liveStream.stopLocalReplayBuffer()
         liveStream.stopStream()
@@ -531,14 +647,22 @@ class StreamingViewModel @JvmOverloads constructor(
 
     private fun publishRecording(file: File) {
         viewModelScope.launch {
-            val saved = withContext(Dispatchers.IO) { publishToMovies(file) }
+            val session = liveStream.takeRecordingSession(file)
+            val saved = withContext(Dispatchers.IO) { publishToMovies(file, session) }
             if (saved) Log.i(TAG, "Recording published to Movies file=${file.name}")
             else Log.e(TAG, "Recording publish failed file=${file.name}")
+            try {
+                if (Log.publishGameToMovies(getApplication(), session)) {
+                    Log.i(TAG, "Game log published to Movies file=${session.logName()}")
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Game log publish failed file=${session.logName()}", e)
+            }
             _messages.tryEmit(if (saved) "Recording saved to Movies" else "Could not save recording")
         }
     }
 
-    private fun publishToMovies(file: File): Boolean {
+    private fun publishToMovies(file: File, session: StreamStorageSession): Boolean {
         if (!file.exists() || file.length() == 0L) {
             file.delete()
             return false
@@ -547,7 +671,7 @@ class StreamingViewModel @JvmOverloads constructor(
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES)
+            put(MediaStore.Video.Media.RELATIVE_PATH, session.mediaPath("Recording"))
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return false
@@ -578,6 +702,7 @@ class StreamingViewModel @JvmOverloads constructor(
     }
 
     override fun onCleared() {
+        cancelYouTubeRetry()
         Log.i(TAG, "Streaming owner released")
         liveStream.release()
     }

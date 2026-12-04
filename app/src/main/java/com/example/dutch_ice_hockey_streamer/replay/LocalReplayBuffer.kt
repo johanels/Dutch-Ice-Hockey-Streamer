@@ -1,5 +1,6 @@
 package com.example.dutch_ice_hockey_streamer.replay
 
+import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.media.MediaCodec
@@ -8,6 +9,8 @@ import android.media.MediaMuxer
 import android.net.Uri
 import android.os.SystemClock
 import android.os.storage.StorageManager
+import android.provider.MediaStore
+import com.example.dutch_ice_hockey_streamer.StreamStorageSession
 import com.example.dutch_ice_hockey_streamer.logging.AppLog as Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,9 +18,11 @@ import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.Executors
-import androidx.core.net.toUri
 
 data class LocalReplayState(
     val enabled: Boolean = false,
@@ -45,8 +50,9 @@ class LocalReplayBuffer(
     private val ring = ReplayBuffer()
     private val formats = arrayOfNulls<ReplayWire.Format>(2)
     private val repository = ReplayMetadataRepository(context, databaseName)
-    private val gallerySaver = ReplayClipSaver(context) { message -> Log.i(TAG, message) }
-    val lastGalleryUri = gallerySaver.lastSavedUri
+    private val resolver = context.contentResolver
+    private val _lastGalleryUri = MutableStateFlow<Uri?>(null)
+    val lastGalleryUri = _lastGalleryUri.asStateFlow()
     private val io = Executors.newSingleThreadExecutor { Thread(it, "LocalReplay-files") }
     private val _state = MutableStateFlow(LocalReplayState())
     val state = _state.asStateFlow()
@@ -54,6 +60,8 @@ class LocalReplayBuffer(
     val clips = _clips.asStateFlow()
     private var closed = false
     private var lastProgressMs = 0L
+    private var storageSession: StreamStorageSession? = null
+    private var storageLocation = LOCATION
 
     init {
         io.execute {
@@ -79,6 +87,14 @@ class LocalReplayBuffer(
         ring.clear()
         formats.fill(null)
         _state.value = _state.value.copy(enabled = false, bufferedUs = 0, message = "Local replay off")
+    }
+
+    fun configureStorage(session: StreamStorageSession) = synchronized(gate) {
+        storageSession = session
+        storageLocation = session.matchDirectory
+        if (!closed) {
+            io.execute { diskTask("Could not open saved replays") { refreshLibrary() } }
+        }
     }
 
     fun setVideoFormat(format: MediaFormat) = setFormat(ReplayWire.VIDEO, format)
@@ -140,6 +156,7 @@ class LocalReplayBuffer(
         _state.value = _state.value.copy(saving = true, message = "Saving last 10 seconds", error = null)
         io.execute {
             var file: File? = null
+            var publishedUri: Uri? = null
             var committed = false
             try {
                 try {
@@ -147,32 +164,29 @@ class LocalReplayBuffer(
                         refreshLibrary()
                         cleanupOrphans()
                         file = mux(snapshot, savedFormats)
+                        publishedUri = publish(requireNotNull(file), capturedAt)
                         repository.put(ReplayRecord(
                             captureId = UUID.randomUUID().toString(), capturedAtMs = capturedAt,
                             durationUs = snapshot.durationUs, location = ReplayLocation.THIS_DEVICE,
-                            locationId = LOCATION, localUri = Uri.fromFile(file).toString(),
+                            locationId = storageLocation, localUri = publishedUri.toString(),
                             playbackOffsetUs = snapshot.playbackOffsetUs, saveStatus = ReplaySaveStatus.READY,
                             available = true
                         ))
                         committed = true
+                        _lastGalleryUri.value = publishedUri
                         refreshLibrary()
                     }
                 } finally {
                     ring.releaseSnapshot()
                 }
                 if (committed) {
-                    diskTask("Saved locally; Gallery export failed") {
-                        gallerySaver.export(ReplayClip(
-                            requireNotNull(file), snapshot.playbackOffsetUs, snapshot.durationUs,
-                            ReplayClipOwnership.PERSISTENT
-                        ))
-                        synchronized(gate) {
-                            _state.value = _state.value.copy(message = "Saved locally and to Gallery")
-                        }
+                    synchronized(gate) {
+                        _state.value = _state.value.copy(message = "Replay saved")
                     }
                 }
             } finally {
-                if (!committed) file?.let { ReplayRuntime.delete(it) }
+                if (!committed) publishedUri?.let { resolver.delete(it, null, null) }
+                file?.let { ReplayRuntime.delete(it) }
                 synchronized(gate) { _state.value = _state.value.copy(saving = false) }
             }
         }
@@ -191,7 +205,7 @@ class LocalReplayBuffer(
                         ?: throw IOException("That replay is no longer in the last three saved clips")
                     val input = File.createTempFile("local-replay-playback-", ".mp4", cacheDir)
                     copy = input
-                    File(requireNotNull(Uri.parse(record.localUri).path)).copyTo(input, overwrite = true)
+                    copyReplay(Uri.parse(record.localUri), input)
                     onClip(ReplayClip(input, record.playbackOffsetUs, record.durationUs))
                     copy = null
                     delivered = true
@@ -205,26 +219,76 @@ class LocalReplayBuffer(
     }
 
     private fun refreshLibrary() {
-        val valid = repository.localCopies(LOCATION).filter { record ->
-            val path = record.localUri?.let { it.toUri().path }
-            val file = path?.let(::File)
-            val ready = record.saveStatus == ReplaySaveStatus.READY && file != null &&
-                file.parentFile?.canonicalFile == directory.canonicalFile && file.isFile && file.length() > 0
-            if (!ready) repository.removeLocalCopy(record.captureId, LOCATION)
+        val valid = repository.localCopies(storageLocation).filter { record ->
+            val uri = record.localUri?.let(Uri::parse)
+            val ready = record.saveStatus == ReplaySaveStatus.READY && uri != null && replayExists(uri)
+            if (!ready) repository.removeLocalCopy(record.captureId, storageLocation)
             ready
         }
         _clips.value = valid.take(3)
         valid.drop(3).forEach { record ->
-            delete(File(requireNotNull(Uri.parse(record.localUri).path)))
-            repository.removeLocalCopy(record.captureId, LOCATION)
+            delete(Uri.parse(record.localUri))
+            repository.removeLocalCopy(record.captureId, storageLocation)
         }
     }
 
     private fun cleanupOrphans() {
-        val owned = _clips.value.map { File(requireNotNull(Uri.parse(it.localUri).path)).name }.toSet()
         val files = directory.listFiles() ?: throw IOException("Cannot read replay storage")
-        files.filter { it.name !in owned && (it.extension == "partial" || it.extension == "mp4") }
+        files.filter { it.extension == "partial" || it.extension == "mp4" }
             .forEach(::delete)
+    }
+
+    private fun publish(file: File, capturedAtMs: Long): Uri {
+        val capturedAt = LocalDateTime.ofInstant(Instant.ofEpochMilli(capturedAtMs), ZoneId.systemDefault())
+        val session = storageSession ?: StreamStorageSession.create(null, capturedAt)
+        val values = ContentValues().apply {
+            put(MediaStore.Video.Media.DISPLAY_NAME, session.replayName(capturedAt))
+            put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, session.mediaPath("Replays"))
+            put(MediaStore.Video.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("Could not create replay media item")
+        return try {
+            resolver.openOutputStream(uri)?.use { output ->
+                file.inputStream().use { it.copyTo(output) }
+            } ?: throw IOException("Could not write replay media item")
+            if (resolver.update(uri, ContentValues().apply {
+                    put(MediaStore.Video.Media.IS_PENDING, 0)
+                    put(MediaStore.Video.Media.DURATION, ReplayWire.WINDOW_US / 1000)
+                }, null, null) != 1) {
+                throw IOException("Could not publish replay media item")
+            }
+            uri
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+    }
+
+    private fun copyReplay(source: Uri, target: File) {
+        if (source.scheme == "content") {
+            resolver.openInputStream(source)?.use { input ->
+                target.outputStream().use { input.copyTo(it) }
+            } ?: throw IOException("Could not open saved replay")
+        } else {
+            File(source.path ?: throw IOException("Invalid saved replay path"))
+                .copyTo(target, overwrite = true)
+        }
+    }
+
+    private fun replayExists(uri: Uri): Boolean = try {
+        if (uri.scheme == "content") {
+            resolver.openFileDescriptor(uri, "r")?.use { it.statSize > 0 } == true
+        } else {
+            File(uri.path ?: return false).let {
+                it.parentFile?.canonicalFile == directory.canonicalFile && it.isFile && it.length() > 0
+            }
+        }
+    } catch (_: IOException) {
+        false
+    } catch (_: SecurityException) {
+        false
     }
 
     private fun mux(snapshot: ReplayBuffer.Snapshot, formats: List<ReplayWire.Format>): File {
@@ -298,12 +362,19 @@ class LocalReplayBuffer(
         if (file.exists() && !file.delete()) throw IOException("Could not delete old replay ${file.name}")
     }
 
+    private fun delete(uri: Uri) {
+        if (uri.scheme == "content") {
+            if (resolver.delete(uri, null, null) != 1) throw IOException("Could not delete old replay")
+        } else {
+            delete(File(uri.path ?: throw IOException("Invalid saved replay path")))
+        }
+    }
+
     override fun close(): Unit = synchronized(gate) {
         if (closed) return
         stop()
         closed = true
         io.execute {
-            gallerySaver.close()
             repository.close()
         }
         io.shutdown()

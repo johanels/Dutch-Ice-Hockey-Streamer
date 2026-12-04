@@ -28,6 +28,68 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class HockeyMediaDeviceTest {
+    @Test fun thumbnailReadinessRequiresCurrentGameAndDecodedTeamLogos() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val loaded = CountDownLatch(1)
+        lateinit var webView: WebView
+        val image = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.RED)
+        val bytes = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        image.recycle()
+        val dataUrl = JSONObject.quote("data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
+        fun evaluate(script: String): String {
+            val done = CountDownLatch(1)
+            val answer = AtomicReference<String>()
+            instrumentation.runOnMainSync {
+                webView.evaluateJavascript(script) { answer.set(it); done.countDown() }
+            }
+            assertTrue("Overlay script did not finish", done.await(5, TimeUnit.SECONDS))
+            return answer.get()
+        }
+        instrumentation.runOnMainSync {
+            webView = WebView(instrumentation.targetContext)
+            webView.settings.javaScriptEnabled = true
+            webView.settings.allowFileAccess = true
+            webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) { loaded.countDown() }
+            }
+            webView.loadUrl("file:///android_asset/hockey.html")
+        }
+        try {
+            assertTrue(loaded.await(10, TimeUnit.SECONDS))
+            assertEquals("false", evaluate("""
+                window.setHockeyMediaChunk('missing',{HOME:$dataUrl});
+                window.finishHockeyMedia('missing',1);
+                window.updateHockey({gameId:'game',graphic:'START',broadcasterLogoDataUrl:''});
+                window.hockeyThumbnailReady('game');
+            """.trimIndent()))
+            assertEquals("false", evaluate("""
+                window.setHockeyMediaChunk('complete',{HOME:$dataUrl,AWAY:$dataUrl});
+                window.finishHockeyMedia('complete',2);
+                window.hockeyThumbnailReady('game');
+            """.trimIndent()))
+            evaluate("window.updateHockey({gameId:'game',graphic:'START',broadcasterLogoDataUrl:''})")
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            var ready = false
+            while (!ready && System.nanoTime() < deadline) {
+                ready = evaluate("window.hockeyThumbnailReady('game')") == "true"
+                if (!ready) Thread.sleep(50)
+            }
+            assertTrue("Both decoded team logos must enable capture", ready)
+            assertEquals("false", evaluate("window.hockeyThumbnailReady('other-game')"))
+            assertEquals("false", evaluate("""
+                document.querySelector('.start-crest img').src='data:image/png;base64,broken';
+                window.hockeyThumbnailReady('game');
+            """.trimIndent()))
+            assertEquals("false", evaluate("""
+                window.updateHockey({gameId:'game',graphic:'SCOREBOARD'});
+                window.hockeyThumbnailReady('game');
+            """.trimIndent()))
+        } finally {
+            instrumentation.runOnMainSync { webView.destroy() }
+        }
+    }
+
     @Test fun deletingGameMediaCachePreservesOtherEntries() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(base.cacheDir, "hockey-cache-test-${System.nanoTime()}")
@@ -204,6 +266,7 @@ class HockeyMediaDeviceTest {
                         for(const graphic of ['TEAMS','LINEUPS']) {
                             window.updateHockey({graphic,homeName:'Home',awayName:'Away',items:[player]});
                             if(document.querySelectorAll('.team-title img').length!==2 ||
+                                document.querySelector('.topline .heading')?.textContent!==graphic ||
                                 document.querySelectorAll('.card .portrait').length!==1 ||
                                 document.querySelector('.card .badge img')?.getAttribute('src')!==img ||
                                 document.querySelector('.card .num')?.textContent!=='#8' ||
@@ -241,6 +304,13 @@ class HockeyMediaDeviceTest {
                             window.updateHockey({graphic,items:[{...player,title:'GOAL'}]});
                             if(document.querySelector('.card .portrait')?.getAttribute('src')!==ghost) return false;
                         }
+                        window.updateHockey({graphic:'EVENTS',items:[
+                            {type:'goal',title:'GOAL'},
+                            {type:'penalty',title:'PENALTY'}
+                        ]});
+                        const goalHeight=document.querySelector('.event.goal')?.getBoundingClientRect().height;
+                        const penaltyHeight=document.querySelector('.event.penalty')?.getBoundingClientRect().height;
+                        if(!goalHeight || !penaltyHeight || Math.abs(goalHeight-penaltyHeight)>1) return false;
                         window.updateHockey({graphic:'EVENTS',items:[{type:'period_start',title:'PERIOD START'}]});
                         return !document.querySelector('.event .card');
                     })()
@@ -460,7 +530,7 @@ class HockeyMediaDeviceTest {
                                fr.left!==panel.left || fr.right!==panel.right) return version+': scoreboard layout';
                             if(slots.length!==2 || scores.length!==2) return version+': missing rows';
                             for(let i=0;i<2;i++) {
-                                const side=i===0?'AWAY':'HOME';
+                                const side=i===0?'HOME':'AWAY';
                                 if(slots[i].dataset.side!==side) return version+': wrong side';
                                 if(!!slots[i].querySelector('img')!==!!images[side])
                                     return version+': wrong logo '+side;
@@ -470,7 +540,7 @@ class HockeyMediaDeviceTest {
                                 if(Math.abs((a.top+a.bottom)-(b.top+b.bottom))>2)
                                     return version+': misaligned '+side;
                             }
-                            if(scores[0].textContent!=='1' || scores[1].textContent!=='2')
+                            if(scores[0].textContent!=='2' || scores[1].textContent!=='1')
                                 return version+': wrong score';
                         }
                         window.updateHockey({graphic:'SCOREBOARD',broadcasterLogoDataUrl:'',scoreboardText:''});
@@ -515,19 +585,20 @@ class HockeyMediaDeviceTest {
                     (function() {
                         for(const count of [1,8,12,24]) {
                             const penalties=Array.from({length:count},(_,i)=>({
-                                side:i%2?'AWAY':'HOME',minutes:1,seconds:i,remaining:true
+                                side:i%2?'AWAY':'HOME',jerseyNumber:String(i+1),minutes:1,seconds:i,remaining:true
                             }));
                             window.updateHockey({graphic:'SCOREBOARD',homeName:'Home',awayName:'Away',penalties});
                             const root=document.querySelector('#root').getBoundingClientRect();
                             const footer=document.querySelector('#scoreFooter').getBoundingClientRect();
                             const items=[...document.querySelectorAll('.penalties .penalty')];
-                            if(items.length!==count) return count+': incorrect count';
+                            const expectedCount=Math.min(2,Math.ceil(count/2))+Math.min(2,Math.floor(count/2));
+                            if(items.length!==expectedCount) return count+': incorrect count';
                             for(let i=0;i<items.length;i++) {
                                 const rect=items[i].getBoundingClientRect();
-                                if(rect.left<root.left || rect.right>root.right || rect.top<footer.bottom ||
+                                if(rect.left<footer.right || rect.right>root.right || rect.top<root.top ||
                                    rect.bottom>root.bottom) return count+': clipped or overlapping '+i;
-                                const expected=penalties[i].side+' 1:'+String(i).padStart(2,'0');
-                                if(items[i].textContent!==expected) return count+': wrong text '+i;
+                                if(!/^#\d+\s+1:\d{2}$/.test(items[i].textContent))
+                                    return count+': wrong text '+i;
                             }
                         }
                         return 'ok';

@@ -17,6 +17,8 @@ class HockeyPenaltyLabelsTest {
         assertEquals("Alex Smith", penaltyPlayerLabel("p2", roster))
         assertEquals("Unknown player (missing)", penaltyPlayerLabel("missing", roster))
         assertEquals("No player selected", penaltyPlayerLabel(null, roster))
+        assertEquals("7", penaltyJerseyNumber("p1", roster))
+        assertEquals("42", penaltyJerseyNumber("42", roster))
         assertTrue(penaltyRoster(null).isEmpty())
     }
 }

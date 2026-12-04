@@ -69,8 +69,9 @@ body { text-shadow:0 2px 4px #000, 1px 3px 4px #333 }
 #score .scorecell { display:flex; align-items:center; justify-content:center; background:#fff; color:#111; border-left:3px solid #687386 }
 #score .period, #score .clock { background:#000; color:#fff; display:flex; align-items:center; justify-content:center; border-left:3px solid #687386 }
 #scoreFooter { height:26px; background:#000; color:#fff; text-align:center; font:16px monospace; padding:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
-.penalties { position:absolute; left:8px; right:8px; top:168px; display:flex; flex-wrap:wrap; justify-content:flex-start; gap:20px }
-.penalty { background:#be101d; padding:10px 24px; border-radius:7px; font-size:24px; font-weight:bold }
+.penalties { position:absolute; left:357px; top:11px; display:flex; flex-direction:column; gap:0; width:164px; height:114px }
+.penalty-row { height:57px; display:flex; flex-direction:column; justify-content:flex-start; gap:2px }
+.penalties .penalty { height:27px; min-width:122px; background:#be101d; padding:3px 18px; border-radius:0; font-size:19px; font-weight:bold; line-height:21px; white-space:nowrap }
 </style>
 </head>
 <body><div id="root"></div>
@@ -91,6 +92,16 @@ window.finishHockeyMedia=function(version,count) {
  pendingMedia={}; pendingMediaVersion=null;
  window.hockeyMediaVersion=version; window.hockeyMediaComplete=true;
  return true;
+};
+window.hockeyThumbnailReady=function(gameId) {
+ if(!window.hockeyMediaComplete || !window.hockeyBrandLogoReceived ||
+   root.dataset.gameId!==gameId || root.dataset.graphic!=='START' ||
+   root.dataset.mediaVersion!==window.hockeyMediaVersion || !media.HOME || !media.AWAY) return false;
+ for(const side of ['HOME','AWAY']) {
+   const img=root.querySelector(`.start-crest[data-side="${side}"] img`);
+   if(!img || img.getAttribute('src')!==media[side]) return false;
+ }
+ return Array.from(root.querySelectorAll('img')).every(img=>img.complete && img.naturalWidth>0);
 };
 function el(tag, cls, text) { const n=document.createElement(tag); if(cls)n.className=cls; if(text)n.textContent=text; return n }
 function teamTitle(side,name) {
@@ -162,10 +173,6 @@ function startGraphic(d) {
  const names=el('div','start-names');
  names.append(el('div','start-name',d.homeName||'HOME'),el('div','start-versus','VS'),
    el('div','start-name',d.awayName||'AWAY'));
- const defaultMessage=`${d.homeName || ''} vs ${d.awayName || ''}`;
- const message=Object.prototype.hasOwnProperty.call(d,'startMessage') ? d.startMessage :
-   (d.message===defaultMessage ? '' : d.message);
- if(message) names.append(el('div','start-message',message));
  matchup.append(crest('HOME'),names,crest('AWAY'));
  root.append(matchup);
  while(names.scrollHeight>names.clientHeight+1 && parseFloat(getComputedStyle(names).fontSize)>22) {
@@ -189,6 +196,9 @@ window.updateHockey=function(d) {
  if(cardGraphic && cardRenderKey===lastCardRenderKey) return;
  lastCardRenderKey=cardRenderKey;
  root.replaceChildren();
+ root.dataset.gameId=d.gameId || '';
+ root.dataset.graphic=graphic;
+ root.dataset.mediaVersion=window.hockeyMediaVersion || '';
  if(graphic==='START') {
    startGraphic(d);
  } else if(graphic==='STANDBY' || graphic==='END') {
@@ -208,17 +218,25 @@ window.updateHockey=function(d) {
      else slot.textContent=side;
      return slot;
    }
-   score.append(broadcaster,teamLogo('AWAY'),el('div','scorecell',String(d.awayScore || 0)),el('div','period',`${d.period || 1}${(d.period||1)===1?'ST':(d.period||1)===2?'ND':'RD'}`),
-     teamLogo('HOME'),el('div','scorecell',String(d.homeScore || 0)),el('div','clock',d.clock || '20:00'));
+   score.append(broadcaster,teamLogo('HOME'),el('div','scorecell',String(d.homeScore || 0)),el('div','period',`${d.period || 1}${(d.period||1)===1?'ST':(d.period||1)===2?'ND':'RD'}`),
+     teamLogo('AWAY'),el('div','scorecell',String(d.awayScore || 0)),el('div','clock',d.clock || '20:00'));
    const footer=el('div','',''); footer.id='scoreFooter'; footer.textContent=d.scoreboardText || '';
    panel.append(score,footer); root.append(panel);
    const penalties=el('div','penalties');
-   (d.penalties || []).filter(p=>p.remaining).forEach(p=>penalties.append(el('div','penalty',`${p.side} ${p.minutes}:${String(p.seconds).padStart(2,'0')}`)));
+   const activePenalties=(d.penalties || []).filter(p=>p.remaining);
+   ['HOME','AWAY'].forEach(side=>{
+     const row=el('div','penalty-row'); row.dataset.side=side;
+     activePenalties.filter(p=>p.side===side).slice(0,2).forEach(p=>{
+       const number=p.jerseyNumber ? `#${p.jerseyNumber}` : '—';
+       row.append(el('div','penalty',`${number}  ${p.minutes}:${String(p.seconds).padStart(2,'0')}`));
+     });
+     penalties.append(row);
+   });
    root.append(penalties);
  } else if(graphic==='TEAMS' || graphic==='LINEUPS' || graphic==='EVENTS') {
    const title=el('div','topline');
    title.append(teamTitle('HOME',d.homeName||'HOME'));
-   if(graphic==='EVENTS') title.append(el('span','heading','GAME EVENTS'));
+   title.append(el('span','heading',graphic==='EVENTS'?'GAME EVENTS':graphic==='LINEUPS'?'LINEUPS':'TEAMS'));
    title.append(teamTitle('AWAY',d.awayName||'AWAY')); root.append(title);
    const rows=d.items||[];
    const grid=el('div',graphic==='EVENTS'?'events':'cards');

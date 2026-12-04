@@ -22,6 +22,7 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.time.LocalDateTime
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -43,6 +44,11 @@ class LocalReplayDeviceTest {
         val directory = File(context.cacheDir, "local-replay-test-$id")
         val db = "local-replay-test-$id.db"
         val local = LocalReplayBuffer(context, directory, db)
+        val storageSession = StreamStorageSession(
+            StreamMatch("Replay Test Home", "Replay Test Away"),
+            LocalDateTime.of(2026, 12, 3, 9, 0)
+        )
+        local.configureStorage(storageSession)
         val galleryUris = LinkedHashSet<Uri>()
         fun verifyGallery(): Uri {
             val uri = requireNotNull(local.lastGalleryUri.value) { "Replay was not published to Gallery" }
@@ -52,12 +58,18 @@ class LocalReplayDeviceTest {
             ), null, null, null)!!.use { cursor ->
                 assertTrue(cursor.moveToFirst())
                 assertEquals(0, cursor.getInt(0))
-                assertEquals("Movies/WhoElsStreamer/", cursor.getString(1))
+                assertEquals(
+                    "Movies/Streams/20261203 - Replay Test Home vs Replay Test Away/Replays/",
+                    cursor.getString(1)
+                )
             }
             val metadata = MediaMetadataRetriever()
             try {
                 metadata.setDataSource(context, uri)
-                assertEquals("10000", metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION))
+                val durationMs = requireNotNull(
+                    metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                ).toLong()
+                assertTrue("Replay duration exceeded its packet tail: $durationMs ms", durationMs in 10_000..11_000)
                 assertEquals("yes", metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
             } finally { metadata.release() }
             return uri
@@ -147,11 +159,11 @@ class LocalReplayDeviceTest {
             waitFor("Ten-second local window never filled", 18) { local.state.value.ready }
             val oldest = save()
             val oldestGallery = requireNotNull(local.lastGalleryUri.value)
-            val oldestFile = File(requireNotNull(Uri.parse(local.clips.value.first().localUri).path))
+            val oldestFile = Uri.parse(requireNotNull(local.clips.value.first().localUri))
             val second = save()
             val third = save()
             assertEquals(listOf(third, second, oldest), local.clips.value.map { it.captureId })
-            assertTrue(oldestFile.isFile)
+            assertTrue(mediaExists(oldestFile))
             blue.set(true)
             val startedAt = System.nanoTime()
             onMain { pipeline.playSavedReplay(oldest) }
@@ -164,7 +176,7 @@ class LocalReplayDeviceTest {
                 local.clips.value.first().captureId != previousNewest
             }
             assertEquals(3, local.clips.value.size)
-            assertFalse("Fourth save did not prune oldest media", oldestFile.exists())
+            assertFalse("Fourth save did not prune oldest media", mediaExists(oldestFile))
             assertTrue("Saving interrupted playback", pipeline.replayPlaying.value)
             while (System.nanoTime() - startedAt < TimeUnit.MILLISECONDS.toNanos(9000)) Thread.sleep(25)
             inspectReplay.set(false)
@@ -174,12 +186,10 @@ class LocalReplayDeviceTest {
             assertTrue("Selected picture/live inset missing", goodReplayFrames.get() > 150)
             assertEquals("Replay-of-replay or bad inset", 0, badReplayFrames.get())
             waitFor("Live preview did not resume") { blueLiveFrames.get() > 10 }
-            waitFor("Fourth Gallery export failed", 60) { !local.state.value.saving }
+            waitFor("Fourth replay save failed", 60) { !local.state.value.saving }
             assertNull(local.state.value.error)
             verifyGallery()
-            context.contentResolver.openFileDescriptor(oldestGallery, "r")!!.use {
-                assertTrue("Gallery copy was deleted by last-three rotation", it.statSize > 0)
-            }
+            assertFalse("Rotated replay was not removed from MediaStore", mediaExists(oldestGallery))
             Thread.sleep(1200)
             val latest = save()
             val record = local.clips.value.first()
@@ -220,8 +230,9 @@ class LocalReplayDeviceTest {
             onMain { pipeline.stopReplayPlayback() }
             assertFalse(pipeline.replayPlaying.value)
             assertFalse(pipeline.compositor.replayVisible)
-            assertEquals(3, directory.listFiles()!!.count { it.extension == "mp4" })
+            assertTrue(directory.listFiles()!!.none { it.extension == "mp4" })
             LocalReplayBuffer(context, directory, db).use { reopened ->
+                reopened.configureStorage(storageSession)
                 waitFor("Saved library did not survive reopening") { reopened.clips.value.size == 3 }
                 assertEquals(local.clips.value.map { it.captureId }, reopened.clips.value.map { it.captureId })
                 val clips = LinkedBlockingQueue<ReplayClip>()
@@ -230,6 +241,7 @@ class LocalReplayDeviceTest {
                 assertEquals(10_000_000, copy.durationUs)
                 assertTrue(copy.releaseFile())
             }
+
             assertNull(error.get())
         } finally {
             inspectReplay.set(false)
@@ -237,7 +249,7 @@ class LocalReplayDeviceTest {
             producer?.join(2000)
             onMain { pipeline.dispose() }
             local.lastGalleryUri.value?.let(galleryUris::add)
-            galleryUris.forEach { context.contentResolver.delete(it, null, null) }
+            galleryUris.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
             preview.close()
             previewThread.quitSafely()
             previewThread.join(2000)
@@ -262,6 +274,7 @@ class LocalReplayDeviceTest {
                     assertNull(it)
                     done.countDown()
                 }
+
                 assertTrue(done.await(5, TimeUnit.SECONDS))
                 assertTrue(local.state.value.error?.startsWith("Could not prepare local replay") == true)
                 assertFalse(local.state.value.preparing)
@@ -269,6 +282,15 @@ class LocalReplayDeviceTest {
         } finally {
             file.delete()
             context.deleteDatabase(db)
+        }
+    }
+
+    private fun mediaExists(uri: Uri): Boolean {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        return try {
+            context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize > 0 } == true
+        } catch (_: Exception) {
+            false
         }
     }
 

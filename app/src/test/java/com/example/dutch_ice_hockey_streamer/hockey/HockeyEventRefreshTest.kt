@@ -22,12 +22,17 @@ class HockeyEventRefreshTest {
         val current = HockeyDiscoveryState(prepared = prepared, activeGame = game,
             graphic = HockeyGraphic.EVENTS, status = "unrelated error", eventWarning = EVENT_REFRESH_WARNING)
         val report = report("new")
-        val updated = current.applyEventRefresh(prepared, HockeyDiscoveryResult(report, cached = false))
+        val updated = current.applyEventRefresh(prepared, HockeyDiscoveryResult(
+            HockeyGameRefresh(report, prepared.media + ("PLAYER:guest" to "portrait")),
+            cached = false,
+            warning = "A lineup portrait is unavailable"
+        ))
 
         assertSame(report, updated.prepared?.report)
+        assertEquals("portrait", updated.prepared?.media?.get("PLAYER:guest"))
         assertSame(prepared.homeTeam, updated.prepared?.homeTeam)
         assertSame(prepared.awayTeam, updated.prepared?.awayTeam)
-        assertSame(prepared.media, updated.prepared?.media)
+        assertEquals("logo", updated.prepared?.media?.get("HOME"))
         assertSame(game, updated.activeGame)
         assertEquals(HockeyGraphic.EVENTS, updated.graphic)
         assertNull(updated.eventWarning)
@@ -38,7 +43,11 @@ class HockeyEventRefreshTest {
         val prepared = prepared()
         val current = HockeyDiscoveryState(prepared = prepared, activeGame = HockeyGame("game"))
         val updated = current.applyEventRefresh(prepared,
-            HockeyDiscoveryResult(report("older"), cached = true, warning = "offline"))
+            HockeyDiscoveryResult(
+                HockeyGameRefresh(report("older"), mapOf("PLAYER:guest" to "older")),
+                cached = true,
+                warning = "offline"
+            ))
 
         assertSame(prepared, updated.prepared)
         assertEquals("current", updated.prepared!!.report.getJSONObject("data").getString("event"))
@@ -57,7 +66,9 @@ class HockeyEventRefreshTest {
 
     @Test fun lateRefreshCannotChangeEndedOrReplacedGameEvenWithSameGameId() {
         val previous = prepared()
-        val result = HockeyDiscoveryResult(report("late"), cached = false)
+        val result = HockeyDiscoveryResult(
+            HockeyGameRefresh(report("late"), emptyMap()), cached = false
+        )
         val ended = HockeyDiscoveryState(prepared = previous)
         val differentGame = HockeyDiscoveryState(prepared = previous, activeGame = HockeyGame("other"))
         val restarted = HockeyDiscoveryState(prepared = prepared(), activeGame = HockeyGame("game"))

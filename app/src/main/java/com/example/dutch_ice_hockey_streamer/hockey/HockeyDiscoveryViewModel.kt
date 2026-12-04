@@ -9,11 +9,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.os.SystemClock
 import android.net.Uri
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import java.io.IOException
 import com.example.dutch_ice_hockey_streamer.logging.AppLog
@@ -40,12 +42,17 @@ data class HockeyDiscoveryState(
     val status: String? = null,
     val eventWarning: String? = null,
     val recoveryWarning: String? = null,
-    val persistenceWarning: String? = null
-)
+    val persistenceWarning: String? = null,
+    val preference: HockeyPreference? = null,
+    val preferences: List<HockeyPreference> = emptyList()
+) {
+    val registeredPreferences: List<HockeyPreference>
+        get() = preferences.ifEmpty { listOfNotNull(preference) }
+}
 
 internal fun HockeyDiscoveryState.browserBack(): HockeyDiscoveryState = when {
     loading -> this
-    level == 4 && division == null -> copy(level = 0, loaded = false, status = null)
+    level >= 3 && division == null -> copy(level = 0, loaded = false, status = null)
     else -> copy(level = (level - 1).coerceAtLeast(0), loaded = true, status = null)
 }
 
@@ -97,6 +104,23 @@ internal fun startHockeyGame(
     }
 }
 
+internal suspend fun selectStreamGame(
+    state: MutableStateFlow<HockeyDiscoveryState>,
+    game: HockeyScheduleGame,
+    prepare: suspend (HockeyScheduleGame) -> Boolean,
+    start: () -> Unit
+): Boolean {
+    val current = state.value
+    if (current.loading) return false
+    val active = current.activeGame
+    if (active != null) return active.gameId == game.id && current.prepared?.game?.id == game.id
+    if (!prepare(game)) return false
+    val prepared = state.first { !it.loading }
+    if (prepared.prepared?.game?.id != game.id) return false
+    start()
+    return state.first { !it.loading }.activeGame?.gameId == game.id
+}
+
 internal fun HockeyDiscoveryState.visibleEventWarning(): String? = when {
     activeGame == null -> null
     !loading && !credentialsReady -> EVENT_CREDENTIALS_WARNING
@@ -108,11 +132,14 @@ internal fun HockeyDiscoveryState.matchesEventRefresh(expected: HockeyPreparedGa
 
 internal fun HockeyDiscoveryState.applyEventRefresh(
     expected: HockeyPreparedGame,
-    result: HockeyDiscoveryResult<org.json.JSONObject>
+    result: HockeyDiscoveryResult<HockeyGameRefresh>
 ): HockeyDiscoveryState {
     if (!matchesEventRefresh(expected)) return this
     return copy(
-        prepared = if (result.cached) expected else expected.copy(report = result.value),
+        prepared = if (result.cached) expected else expected.copy(
+            report = result.value.report,
+            media = result.value.media
+        ),
         eventWarning = if (result.cached) EVENT_REFRESH_WARNING else null
     )
 }
@@ -125,6 +152,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     private val sessionStore = HockeySessionStore(application)
     private val gameStore = HockeyGameStore(application)
     private val brandingStore = HockeyBrandingStore(application)
+    private val preferenceStore = HockeyPreferenceStore(application)
     private var credentials: HockeyCredentials? = null
     @Volatile private var productionActive = false
     private var endingGame = false
@@ -178,6 +206,17 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 _state.update { it.copy(recoveryWarning = SESSION_RECOVERY_WARNING) }
             }
             try {
+                val preferences = preferenceStore.loadAll()
+                _state.update {
+                    it.copy(preference = preferences.firstOrNull(), preferences = preferences)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not read registered divisions", e)
+                status = "Could not read the registered divisions. Register them again in HockeyData settings."
+            }
+            try {
                 brandingStore.load()?.let { branding ->
                     _state.update { it.copy(branding = branding) }
                 }
@@ -191,7 +230,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun saveBranding(branding: HockeyBranding) {
+    fun saveBranding(branding: HockeyBranding, onSaved: () -> Unit = {}) {
         AppLog.i("Hockey", "Save branding and messages (text and images omitted)")
         if (_state.value.loading || _state.value.brandingLoading) return
         viewModelScope.launch {
@@ -199,6 +238,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             try {
                 brandingStore.save(branding)
                 _state.update { it.copy(branding = branding, brandingLoading = false, status = "Hockey branding saved.") }
+                onSaved()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -265,20 +305,184 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
+    fun validateCredentials(apiKey: String, referer: String) {
+        if (_state.value.loading) return
+        if (apiKey.isBlank() || referer.isBlank()) {
+            _state.update { it.copy(status = "Enter both the API key and reference site.") }
+            return
+        }
+        _state.update { it.copy(loading = true, status = null) }
+        viewModelScope.launch {
+            try {
+                val value = HockeyCredentials(apiKey.trim(), referer.trim())
+                val leagues = HockeyDataClient().leagues(value)
+                check(leagues.isNotEmpty()) { "No authorized leagues were returned." }
+                credentialsStore.save(value)
+                credentials = value
+                _savedCredentials.value = value
+                _state.update { it.copy(loading = false, credentialsReady = true, leagues = leagues,
+                    league = null, season = null, division = null, loaded = true, level = 0,
+                    status = "Credentials saved. Choose up to 3 divisions; the reference site is checked with each schedule.") }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Setup credential validation failed", e)
+                _state.update { it.copy(loading = false, status = e.message ?: "Could not validate HockeyData access.") }
+            }
+        }
+    }
+
+    fun registerDivision(division: HockeyChoice, onSaved: () -> Unit = {}) {
+        val current = _state.value
+        val league = current.league ?: return
+        val season = current.season ?: return
+        val credentials = credentials ?: return
+        if (current.loading) return
+        val registered = current.registeredPreferences
+        if (registered.any { it.division.id == division.id }) {
+            onSaved()
+            return
+        }
+        if (registered.size >= MAX_REGISTERED_HOCKEY_DIVISIONS) {
+            _state.update {
+                it.copy(status = "Remove a registered division before adding another. " +
+                    "A maximum of $MAX_REGISTERED_HOCKEY_DIVISIONS is allowed.")
+            }
+            return
+        }
+        _state.update { it.copy(loading = true, status = null) }
+        viewModelScope.launch {
+            try {
+                // Unlike discovery's offline fallback, setup must confirm access with the reference site.
+                HockeyDataClient().schedule(credentials, division.id)
+                val preference = HockeyPreference(league, season, division)
+                val preferences = registered + preference
+                preferenceStore.saveAll(preferences)
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        preference = preferences.firstOrNull(),
+                        preferences = preferences,
+                        status = "${division.name} registered for streaming."
+                    )
+                }
+                onSaved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not register hockey division", e)
+                _state.update { it.copy(loading = false, status = e.message ?: "Could not register hockey division.") }
+            }
+        }
+    }
+
+    fun savePreferredDivision(division: HockeyChoice, onSaved: () -> Unit) =
+        registerDivision(division, onSaved)
+
+    fun unregisterDivision(divisionId: String) {
+        if (_state.value.loading) return
+        viewModelScope.launch {
+            _state.update { it.copy(loading = true, status = null) }
+            try {
+                val preferences = _state.value.registeredPreferences
+                    .filterNot { it.division.id == divisionId }
+                preferenceStore.saveAll(preferences)
+                _state.update {
+                    it.copy(
+                        loading = false,
+                        preference = preferences.firstOrNull(),
+                        preferences = preferences,
+                        division = it.division?.takeIf { division -> division.id != divisionId },
+                        games = if (it.division?.id == divisionId) emptyList() else it.games,
+                        status = "Division removed from streaming registration."
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                AppLog.e("Hockey", "Could not remove registered hockey division", e)
+                _state.update { it.copy(loading = false, status = "Could not remove registered hockey division.") }
+            }
+        }
+    }
+
+    fun openDivisionSchedule(preference: HockeyPreference) {
+        load(3) { credentials ->
+            val leagues = discovery.leagues(credentials, true)
+            if (leagues.value.none { it.id == preference.league.id }) {
+                throw HockeyDataException("${preference.division.name} is no longer available. Register its competition again.")
+            }
+            val seasons = discovery.seasons(credentials, preference.league.id, true)
+            if (seasons.value.none { it.id == preference.season.id }) {
+                throw HockeyDataException("${preference.division.name}'s season is no longer available. Register it again.")
+            }
+            val divisions = discovery.divisions(credentials, preference.league.id, preference.season.id, true)
+            if (divisions.value.none { it.id == preference.division.id }) {
+                throw HockeyDataException("${preference.division.name} is no longer available. Register it again.")
+            }
+            discovery.schedule(credentials, preference.division.id, true).also { result ->
+                _state.update { it.copy(league = preference.league, season = preference.season,
+                    division = preference.division, games = result.value.upcomingFirst(System.currentTimeMillis())) }
+            }
+        }
+    }
+
+    fun openPreferredSchedule() {
+        openDivisionSchedule(_state.value.registeredPreferences.firstOrNull() ?: return)
+    }
+
+    fun openRegisteredSchedules() {
+        val preferences = _state.value.registeredPreferences
+        if (preferences.isEmpty()) return
+        load(3) { credentials ->
+            val failures = mutableListOf<String>()
+            val results = preferences.mapNotNull { preference ->
+                try {
+                    val leagues = discovery.leagues(credentials, true)
+                    if (leagues.value.none { it.id == preference.league.id }) {
+                        throw HockeyDataException("${preference.division.name} is no longer available. Register its competition again.")
+                    }
+                    val seasons = discovery.seasons(credentials, preference.league.id, true)
+                    if (seasons.value.none { it.id == preference.season.id }) {
+                        throw HockeyDataException("${preference.division.name}'s season is no longer available. Register it again.")
+                    }
+                    val divisions = discovery.divisions(credentials, preference.league.id, preference.season.id, true)
+                    if (divisions.value.none { it.id == preference.division.id }) {
+                        throw HockeyDataException("${preference.division.name} is no longer available. Register it again.")
+                    }
+                    discovery.schedule(credentials, preference.division.id, true)
+                } catch (e: HockeyDataException) {
+                    if (e.message.orEmpty().contains("credentials", ignoreCase = true)) throw e
+                    failures += e.message ?: "${preference.division.name} could not be loaded."
+                    null
+                }
+            }
+            val games = results.flatMap { it.value }
+                .distinctBy { it.id }
+                .upcomingFirst(System.currentTimeMillis())
+            _state.update { it.copy(league = null, season = null, division = null, games = games) }
+            HockeyDiscoveryResult(
+                games,
+                results.all { it.cached },
+                (results.mapNotNull { it.warning } + failures).distinct().joinToString(" ").ifBlank { null }
+            )
+        }
+    }
+
     fun openSeasons(league: HockeyChoice, refresh: Boolean = false) = load(1) { credentials ->
         discovery.seasons(credentials, league.id, refresh).also { result ->
             _state.update { it.copy(league = league, seasons = result.value, season = null, division = null) }
         }
     }
 
-    fun openDivisions(season: HockeyChoice, refresh: Boolean = false) {
+    fun openDivisions(season: HockeyChoice, refresh: Boolean = false, countGames: Boolean = true) {
         val league = _state.value.league ?: return
         load(2) { credentials ->
             val result = discovery.divisions(credentials, league.id, season.id, refresh)
             val counts = mutableMapOf<String, Int>()
             val failures = mutableSetOf<String>()
             val warnings = mutableListOf<String>()
-            for (division in result.value) {
+            for (division in if (countGames) result.value else emptyList()) {
                 try {
                     val schedule = discovery.schedule(credentials, division.id, refresh)
                     counts[division.id] = schedule.value.size
@@ -319,19 +523,34 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun prepareGame(game: HockeyScheduleGame, refresh: Boolean = false) = load(4) { credentials ->
+    fun prepareGame(game: HockeyScheduleGame, refresh: Boolean = false,
+                    onComplete: (Boolean) -> Unit = {}) = load(4, onComplete) { credentials ->
         AppLog.i("Hockey", "Prepare game ${game.id}: ${game.homeName} vs ${game.awayName}; refresh=$refresh")
         val active = _state.value.activeGame
         if (active != null) {
             if (active.gameId != game.id) {
                 throw HockeyDataException("End the active game before selecting another game.")
             }
-            throw HockeyDataException("Team and lineup data are frozen for this game.")
+            throw HockeyDataException("End the active game before preparing it again.")
         }
+        val selected = _state.value
+        val competition = if (selected.division?.id == game.divisionId && selected.league != null && selected.season != null)
+            HockeyPreference(selected.league, selected.season, selected.division)
+        else selected.registeredPreferences.firstOrNull { it.division.id == game.divisionId }
+            ?: selected.prepared?.takeIf { it.game.id == game.id }?.competition
         discovery.prepareGame(credentials, game, refresh).also { result ->
-            _state.update { it.copy(prepared = result.value) }
+            _state.update {
+                it.copy(prepared = result.value.copy(competition = competition))
+            }
         }
     }
+
+    suspend fun selectStreamGame(game: HockeyScheduleGame): Boolean =
+        selectStreamGame(_state, game, {
+            val result = CompletableDeferred<Boolean>()
+            prepareGame(it, onComplete = { success -> result.complete(success) })
+            result.await()
+        }, ::startGame)
 
     fun startGame() {
         if (endingGame) return
@@ -385,6 +604,21 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         val now = SystemClock.elapsedRealtime()
         val corrected = current.correctPeriodClock(period, (minutes * 60L + seconds) * 1_000L, now)
         logGame("Clock corrected from P${current.period} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
+        logGameEvent("Clock corrected from P${current.period} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
+        _state.update { it.copy(activeGame = corrected) }
+        persist()
+    }
+
+    fun adjustClock(deltaSeconds: Int) {
+        require(deltaSeconds in listOf(60, 10, 1, -1, -10, -60))
+        val current = _state.value.activeGame ?: return
+        val now = SystemClock.elapsedRealtime()
+        val atNow = current.at(now)
+        val remaining = (atNow.remainingMillis + deltaSeconds * 1_000L)
+            .coerceIn(0L, PERIOD_MILLIS)
+        val corrected = atNow.correctClock(remaining, now)
+        logGame("Clock adjusted delta=$deltaSeconds", corrected)
+        logGameEvent("Clock adjusted delta=$deltaSeconds", corrected)
         _state.update { it.copy(activeGame = corrected) }
         persist()
     }
@@ -459,6 +693,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         val current = state.activeGame ?: return
         val updated = transform(current)
         logGame(action, updated)
+        logGameEvent(action, updated)
         _state.update { it.copy(activeGame = updated) }
         persist()
     }
@@ -501,9 +736,14 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 if (current != game) {
                     if (game.runningSinceMillis != null && current.runningSinceMillis == null) {
                         logGame("Period clock reached zero", current)
+                        logGameEvent("Period clock reached zero", current)
                     }
                     game.penalties.filter { it.isActive(game.elapsedMillis) && !it.isActive(current.elapsedMillis) }
-                        .forEach { logGame("Penalty expired id=${it.id} side=${it.side} playerId=${it.playerId}", current) }
+                        .forEach {
+                            val event = "Penalty expired id=${it.id} side=${it.side} playerId=${it.playerId}"
+                            logGame(event, current)
+                            logGameEvent(event, current)
+                        }
                     _state.update { it.copy(activeGame = current) }
                     persist()
                 }
@@ -525,13 +765,17 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         if (eventRefreshJob?.isActive == true) return
         eventRefreshJob = viewModelScope.launch {
             try {
-                val result = discovery.refreshEvents(credentials, prepared.game)
+                val result = discovery.refreshGame(credentials, prepared)
                 if (!productionActive || !_state.value.matchesEventRefresh(prepared)) return@launch
                 _state.update { it.applyEventRefresh(prepared, result) }
-                AppLog.i("Hockey", "Events refreshed cached=${result.cached} reportChanged=${result.value.toString() != prepared.report.toString()}")
+                AppLog.i("Hockey", "Events refreshed cached=${result.cached} reportChanged=${result.value.report.toString() != prepared.report.toString()}")
+                result.warning?.let { AppLog.w("Hockey", "Game report refresh warning (events remain current): $it") }
                 if (!result.cached) {
-                    hockeyLogEventChanges(prepared, prepared.copy(report = result.value))
-                        .forEach { AppLog.i("Hockey", it) }
+                    hockeyLogEventChanges(prepared, prepared.copy(report = result.value.report))
+                        .forEach {
+                            AppLog.i("Hockey", it)
+                            if (it.startsWith("Backend event first observed")) AppLog.gameEvent(it)
+                        }
                 }
                 persist(saveSession = true)
             } catch (e: CancellationException) {
@@ -566,20 +810,27 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             0 -> openLeagues(true)
             1 -> current.league?.let { openSeasons(it, true) }
             2 -> current.season?.let { openDivisions(it, true) }
-            3 -> current.division?.let { openSchedule(it, true) }
+            3 -> if (current.division == null) openRegisteredSchedules()
+                else openSchedule(current.division, true)
             4 -> current.prepared?.game?.let { prepareGame(it, true) }
         }
     }
 
-    private fun <T> load(level: Int, block: suspend (HockeyCredentials) -> HockeyDiscoveryResult<T>) {
+    private fun <T> load(level: Int, onComplete: (Boolean) -> Unit = {},
+                         block: suspend (HockeyCredentials) -> HockeyDiscoveryResult<T>) {
         AppLog.i("Hockey", "Discovery requested level=$level")
-        if (_state.value.loading) return
+        if (_state.value.loading) {
+            onComplete(false)
+            return
+        }
         val currentCredentials = credentials ?: run {
             _state.update { it.copy(status = "Save your HockeyData credentials first.") }
+            onComplete(false)
             return
         }
         _state.update { it.copy(loading = true, status = null) }
         viewModelScope.launch {
+            var completed = false
             try {
                 val result = block(currentCredentials)
                 AppLog.i("Hockey", "Discovery completed level=$level cached=${result.cached} warning=${result.warning}")
@@ -587,6 +838,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                     it.copy(level = level, loaded = true, loading = false,
                         status = result.warning ?: if (result.cached) "Showing cached data." else null)
                 }
+                completed = true
             } catch (e: CancellationException) {
                 throw e
             } catch (e: HockeyDataException) {
@@ -608,6 +860,8 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
             } catch (e: Exception) {
                 AppLog.e("Hockey", "Discovery failed level=$level", e)
                 _state.update { it.copy(loading = false, status = "HockeyData cache or response could not be read.") }
+            } finally {
+                onComplete(completed)
             }
         }
 
@@ -619,8 +873,15 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         "id=${prepared.game.id}; ${prepared.game.homeName} vs ${prepared.game.awayName}"
 
     private fun logGame(action: String, game: HockeyGame) {
-        AppLog.i("Hockey", "$action; game=${game.gameId} period=${game.period} " +
-            "clock=${formatGameClock(game.remainingMillis)} running=${game.runningSinceMillis != null} " +
-            "score=${game.homeScore}-${game.awayScore}")
+        AppLog.i("Hockey", gameLogMessage(action, game))
     }
+
+    private fun logGameEvent(action: String, game: HockeyGame) {
+        AppLog.gameEvent(gameLogMessage(action, game))
+    }
+
+    private fun gameLogMessage(action: String, game: HockeyGame) =
+        "$action; game=${game.gameId} period=${game.period} " +
+            "clock=${formatGameClock(game.remainingMillis)} running=${game.runningSinceMillis != null} " +
+            "score=${game.homeScore}-${game.awayScore}"
 }

@@ -142,7 +142,9 @@ class ReplayPlayer(
                 audioDecodedFrames += audioFrames
                 val visible = if (video) {
                     info.size > 0 && ptsUs >= clip.playbackOffsetUs && ptsUs < endUs
-                } else false
+                } else {
+                    (trim?.frameCount ?: 0) > 0
+                }
                 if (visible && !signalledReady) {
                     reachedWindow = true
                     signalledReady = true

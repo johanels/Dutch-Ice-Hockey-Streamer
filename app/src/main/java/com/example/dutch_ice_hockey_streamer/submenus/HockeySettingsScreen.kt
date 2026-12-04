@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyScheduleGame
+import com.example.dutch_ice_hockey_streamer.hockey.MAX_REGISTERED_HOCKEY_DIVISIONS
 import com.example.dutch_ice_hockey_streamer.hockey.formatGameClock
 import com.example.dutch_ice_hockey_streamer.hockey.visibleEventWarning
 import java.time.Instant
@@ -44,29 +45,10 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
     var confirmEndGame by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf("") }
     var referer by remember { mutableStateOf("") }
-    var broadcasterName by remember { mutableStateOf("") }
-    var startMessage by remember { mutableStateOf("") }
-    var standbyMessage by remember { mutableStateOf("While we wait for the game to continue") }
-    var endMessage by remember { mutableStateOf("Thank you for watching") }
-    var scoreboardText by remember { mutableStateOf("") }
-    var brandingLoaded by remember { mutableStateOf(false) }
-    val logoPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(viewModel::importBrandLogo)
-    }
     LaunchedEffect(savedCredentials) {
         savedCredentials?.let {
             apiKey = it.apiKey
             referer = it.referer
-        }
-    }
-    LaunchedEffect(state.branding, state.loading) {
-        if (!state.loading && !brandingLoaded) {
-            broadcasterName = state.branding.broadcasterName
-            startMessage = state.branding.startMessage
-            standbyMessage = state.branding.standbyMessage
-            endMessage = state.branding.endMessage
-            scoreboardText = state.branding.scoreboardText
-            brandingLoaded = true
         }
     }
     if (confirmEndGame && state.activeGame != null) {
@@ -104,57 +86,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
             }
             item(key = "branding") {
                 HockeySectionCard(MaterialTheme.colorScheme.surfaceContainer) {
-                    Text("Broadcaster branding and messages", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(
-                        value = broadcasterName, onValueChange = { broadcasterName = it.take(60) },
-                        label = { Text("Broadcaster name") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = startMessage, onValueChange = { startMessage = it.take(160) },
-                        label = { Text("Start message (blank uses team names)") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = standbyMessage, onValueChange = { standbyMessage = it.take(160) },
-                        label = { Text("Standby message") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = endMessage, onValueChange = { endMessage = it.take(160) },
-                        label = { Text("End message") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = scoreboardText, onValueChange = { scoreboardText = it.take(60) },
-                        label = { Text("Scoreboard text") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Column {
-                        OutlinedButton(enabled = !state.brandingLoading, onClick = {
-                            logoPicker.launch(arrayOf("image/*"))
-                        }) { Text(if (state.branding.broadcasterLogoDataUrl.isBlank()) "Choose broadcaster logo" else "Replace broadcaster logo") }
-                        if (state.branding.broadcasterLogoDataUrl.isNotBlank()) {
-                            OutlinedButton(enabled = !state.brandingLoading, onClick = viewModel::removeBrandLogo) {
-                                Text("Remove logo")
-                            }
-                        }
-                        rememberBroadcasterLogo(state.branding.broadcasterLogoDataUrl)?.let { logo ->
-                            Image(
-                                bitmap = logo,
-                                contentDescription = "Broadcaster logo",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier.size(96.dp)
-                            )
-                        }
-                    }
-                    if (state.brandingLoading) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    OutlinedButton(enabled = !state.loading && !state.brandingLoading, onClick = {
-                        viewModel.saveBranding(com.example.dutch_ice_hockey_streamer.hockey.HockeyBranding(
-                            broadcasterName.trim(), startMessage.trim(), standbyMessage.trim(), endMessage.trim(),
-                            state.branding.broadcasterLogoDataUrl, scoreboardText.trim()
-                        ))
-                    }) { Text("Save branding and messages") }
+                    if (!state.loading) BrandingFields(viewModel)
                 }
             }
             item(key = "browsing", span = { GridItemSpan(maxLineSpan) }) {
@@ -162,6 +94,28 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                     Text("Game browsing", style = MaterialTheme.typography.titleMedium)
                     Text("After preparing a game, use the preview controls to manage the clock, score, penalties, and internal graphics. Game data, rosters and available team/player images are cached for offline use.",
                         style = MaterialTheme.typography.bodySmall)
+                    Text("Registered divisions · ${state.registeredPreferences.size}/$MAX_REGISTERED_HOCKEY_DIVISIONS",
+                        style = MaterialTheme.typography.titleSmall)
+                    if (state.registeredPreferences.isEmpty()) {
+                        Text("Register up to $MAX_REGISTERED_HOCKEY_DIVISIONS divisions below to make their games available for streaming.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        state.registeredPreferences.forEach { preference ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(enabled = state.credentialsReady && !state.loading,
+                                    onClick = { viewModel.openDivisionSchedule(preference) }) {
+                                    Text(preference.division.name)
+                                }
+                                TextButton(
+                                    enabled = !state.loading,
+                                    onClick = { viewModel.unregisterDivision(preference.division.id) }
+                                ) {
+                                    Text("Remove")
+                                }
+                            }
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!state.loaded) {
                             Button(enabled = state.credentialsReady && !state.loading,
@@ -186,11 +140,13 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                 item(key = "resultsHeading", span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         HockeyBrowserBackButton(state.level, state.loading, state.division != null, viewModel::back)
+                        val selectedDivision = state.division
                         Text(when (state.level) {
                             0 -> "Leagues"
                             1 -> "Seasons · ${state.league?.name}"
                             2 -> "Divisions · ${state.season?.name}"
-                            3 -> "Games · ${state.division?.name}"
+                            3 -> if (selectedDivision == null) "Registered division games"
+                                else "Games · ${selectedDivision.name}"
                             else -> "Prepared game"
                         }, style = MaterialTheme.typography.titleMedium)
                         val empty = when (state.level) {
@@ -223,7 +179,15 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                             choice.id in state.divisionGameCountFailures -> "${choice.name} · Game count unavailable"
                             else -> "${choice.name} · Counting games..."
                         }
-                        DiscoveryRow(label, !state.loading) { viewModel.openSchedule(choice) }
+                        val registered = state.registeredPreferences.any { it.division.id == choice.id }
+                        DivisionDiscoveryRow(
+                            name = label,
+                            registered = registered,
+                            registrationFull = state.registeredPreferences.size >= MAX_REGISTERED_HOCKEY_DIVISIONS,
+                            enabled = !state.loading,
+                            onOpen = { viewModel.openSchedule(choice) },
+                            onRegister = { viewModel.registerDivision(choice) }
+                        )
                     }
                     3 -> items(state.games) { game ->
                         HockeySectionCard(
@@ -251,7 +215,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                                             formatGameClock(live.remainingMillis),
                                             style = MaterialTheme.typography.bodySmall)
                                     }
-                                    Text("Teams and lineups are frozen for this game.",
+                                    Text("Published lineups refresh from the live game report.",
                                         style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -290,7 +254,7 @@ internal fun HockeyBrowserBackButton(level: Int, loading: Boolean, hasDivision: 
     val destination = when (level) {
         1 -> "leagues"
         2 -> "seasons"
-        3 -> "divisions"
+        3 -> if (hasDivision) "divisions" else "game browsing"
         4 -> if (hasDivision) "games" else "game browsing"
         else -> return
     }
@@ -335,7 +299,7 @@ internal fun ActiveHockeyGameCard(
 
 @Composable
 internal fun EndHockeyGameDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog(
         onDismissRequest = onDismiss,
         title = { Text("End active game?") },
         text = { Text("This clears the saved game state, including the score, clock and penalties.") },
@@ -376,6 +340,33 @@ private fun DiscoveryRow(name: String, enabled: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
+private fun DivisionDiscoveryRow(
+    name: String,
+    registered: Boolean,
+    registrationFull: Boolean,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    onRegister: () -> Unit
+) {
+    HockeySectionCard(MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Text(name, modifier = Modifier.weight(1f).clickable(enabled = enabled, onClick = onOpen))
+            OutlinedButton(
+                enabled = enabled && !registered && !registrationFull,
+                onClick = onRegister
+            ) {
+                Text(if (registered) "Registered" else "Register")
+            }
+            TextButton(enabled = enabled, onClick = onOpen) { Text("Games") }
+        }
+    }
+}
+
+@Composable
 private fun HockeySectionCard(
     containerColor: Color,
     modifier: Modifier = Modifier,
@@ -396,7 +387,7 @@ private fun HockeySectionCard(
 }
 
 @Composable
-private fun rememberBroadcasterLogo(dataUrl: String) = remember(dataUrl) {
+internal fun rememberBroadcasterLogo(dataUrl: String) = remember(dataUrl) {
     val encoded = dataUrl.substringAfter("base64,", missingDelimiterValue = "")
     if (encoded.isBlank()) {
         null
@@ -410,7 +401,7 @@ private fun rememberBroadcasterLogo(dataUrl: String) = remember(dataUrl) {
     }
 }
 
-private fun gameScheduleDescription(game: HockeyScheduleGame): String {
+internal fun gameScheduleDescription(game: HockeyScheduleGame): String {
     val date = when {
         game.dateToBeDetermined || game.startUtcMillis == null -> "Date TBD"
         game.timeToBeDetermined -> DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)

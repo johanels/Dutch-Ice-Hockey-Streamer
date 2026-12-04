@@ -82,6 +82,12 @@ class HockeyDataClient(
         return result
     }
 
+    suspend fun playerDetails(credentials: HockeyCredentials, divisionId: String, playerId: String): JSONObject =
+        request("GetPlayerDetails", credentials, mapOf(
+            "referer" to credentials.referer, "divisionId" to divisionId,
+            "playerId" to playerId, "lang" to "en"
+        ))
+
     internal suspend fun request(
         endpoint: String,
         credentials: HockeyCredentials,
@@ -90,7 +96,7 @@ class HockeyDataClient(
         val url = "https://api.hockeydata.net/data/ebel/".toHttpUrl().newBuilder()
             .addPathSegment(endpoint)
             .addQueryParameter(
-                if (endpoint == "GetGameReport" || endpoint == "GetTeamDetails") "apiKey" else "apikey",
+                if (endpoint in setOf("GetGameReport", "GetTeamDetails", "GetPlayerDetails")) "apiKey" else "apikey",
                 credentials.apiKey
             )
         params.forEach { (name, value) -> url.addQueryParameter(name, value) }

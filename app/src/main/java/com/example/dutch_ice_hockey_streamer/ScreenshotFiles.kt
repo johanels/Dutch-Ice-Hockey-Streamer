@@ -17,8 +17,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 import kotlin.math.max
 import androidx.core.graphics.scale
 
@@ -34,10 +32,14 @@ class ScreenshotFiles(
     private val resolver get() = context.contentResolver
 
     /** Caller owns the bitmap. Completion occurs only after compression, close and publication. */
-    fun save(bitmap: Bitmap, png: Boolean, quality: Int): SavedScreenshot {
+    fun save(
+        bitmap: Bitmap,
+        png: Boolean,
+        quality: Int,
+        session: StreamStorageSession = StreamStorageSession.create(null, now())
+    ): SavedScreenshot {
         val mime = if (png) "image/png" else "image/jpeg"
-        val timestamp = now().format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss", Locale.ROOT))
-        val name = "${timestamp}_screenshot.${if (png) "png" else "jpg"}"
+        val name = session.screenshotName(if (png) "png" else "jpg", now())
         var lastError: Exception? = null
         for (collection in imageCollections()) {
             var uri: Uri? = null
@@ -45,7 +47,7 @@ class ScreenshotFiles(
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, name)
                     put(MediaStore.Images.Media.MIME_TYPE, mime)
-                    put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES)
+                    put(MediaStore.Images.Media.RELATIVE_PATH, session.imagePath("Screenshots"))
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
                 uri = resolver.insert(collection, values)

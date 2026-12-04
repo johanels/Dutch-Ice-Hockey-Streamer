@@ -24,6 +24,7 @@ class HockeySessionStore(context: Context) {
             .put("media", JSONObject(prepared.media))
             .put("graphic", graphic?.name ?: JSONObject.NULL)
         prepared.mediaCacheKey?.let { json.put("mediaCacheKey", it) }
+        prepared.competition?.let { json.put("competition", it.toJson()) }
         sessionId?.let { json.put("sessionId", it) }
         val bytes = json.toString().toByteArray(Charsets.UTF_8)
         require(bytes.size <= MAX_SESSION_BYTES) { "Prepared hockey game exceeds storage limit" }
@@ -59,7 +60,8 @@ class HockeySessionStore(context: Context) {
                 }.orEmpty(),
                 if (json.has("mediaCacheKey")) json.getString("mediaCacheKey").also {
                     require(it.matches(Regex("[a-f0-9]{64}"))) { "Invalid hockey media cache key" }
-                } else null
+                } else null,
+                competition = json.optJSONObject("competition")?.let(::hockeyPreferenceFromJson)
             ),
             graphic,
             sessionId

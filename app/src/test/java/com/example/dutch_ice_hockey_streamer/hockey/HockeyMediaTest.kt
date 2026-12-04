@@ -151,4 +151,21 @@ class HockeyMediaTest {
         media.prepare(credentials, game, home, away, false)
         assertTrue(downloads > before)
     }
+
+    @Test fun downloadsPlayerIdSlotsAndPreservesExistingMedia() = runBlocking {
+        val cache = Cache()
+        val media = HockeyMedia(cache) { "data:image/png;base64,AA==" }
+
+        val result = media.preparePlayerPortraits(
+            credentials,
+            game,
+            mapOf("HOME" to "existing-logo"),
+            mapOf("PLAYER:guest" to "guest-portrait")
+        )
+
+        assertEquals("existing-logo", result.value["HOME"])
+        assertEquals("data:image/png;base64,AA==", result.value["PLAYER:guest"])
+        assertNull(result.warning)
+        assertEquals(1, cache.entries.size)
+    }
 }

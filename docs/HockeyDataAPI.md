@@ -183,6 +183,16 @@ This is the live and detailed game endpoint used by `game()` and
 penalties, goalie changes, and other report events into a sorted
 `data.events` array.
 
+Published game lineups are provided by `data.homeFieldPlayers`,
+`data.homeGoalKeepers`, `data.awayFieldPlayers`, and
+`data.awayGoalKeepers`. The Android overlay waits for a positive
+`data.gameData.gameStatus` and does not fall back to `GetTeamDetails` rosters
+before the game report publishes lineup players. Team details remain available
+for matching published player IDs to cached portrait images. If a published
+player is absent from the selected team's roster, the app fetches
+`GetPlayerDetails` for that player and caches the returned portrait for the
+lineup overlay.
+
 Event sorting uses `gameTime`, then falls back to `gametime`, and puts each
 event in ascending game time order.
 

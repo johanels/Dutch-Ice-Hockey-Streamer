@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.os.Looper
+import android.provider.MediaStore
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.Dispatchers
@@ -220,9 +221,26 @@ class ScreenshotDeviceTest {
         }
         var saved: SavedScreenshot? = null
         val beforeFiles = context.cacheDir.list()?.filter { it.startsWith("screenshot-upload-") }?.toSet()
+        val session = StreamStorageSession(
+            StreamMatch("Screenshot Home", "Screenshot Away"),
+            LocalDateTime.of(2026, 10, 10, 18, 19, 2)
+        )
         try {
-            saved = withContext(Dispatchers.IO) { files.save(bitmap, true, 100) }
-            assertEquals("20261010181902_screenshot.png", saved.filename)
+            saved = withContext(Dispatchers.IO) { files.save(bitmap, true, 100, session) }
+            assertEquals("20261010181902.png", saved.filename)
+            context.contentResolver.query(
+                saved.uri,
+                arrayOf(MediaStore.Images.Media.RELATIVE_PATH),
+                null,
+                null,
+                null
+            )!!.use {
+                assertTrue(it.moveToFirst())
+                assertEquals(
+                    "Pictures/Streams/20261010 - Screenshot Home vs Screenshot Away/Screenshots/",
+                    it.getString(0)
+                )
+            }
             val original = withContext(Dispatchers.IO) {
                 context.contentResolver.openInputStream(saved.uri)!!.use { it.readBytes() }
             }
@@ -354,7 +372,7 @@ class ScreenshotDeviceTest {
         val beforeFiles = context.cacheDir.list()?.filter { it.startsWith("screenshot-upload-") }?.toSet()
         try {
             saved = withContext(Dispatchers.IO) { files.save(bitmap, false, 67) }
-            assertEquals("20260102000304_screenshot.jpg", saved.filename)
+            assertEquals("20260102000304.jpg", saved.filename)
             assertEquals("image/jpeg", saved.mimeType)
             val expected = ByteArrayOutputStream()
             withContext(Dispatchers.IO) { bitmap.compress(Bitmap.CompressFormat.JPEG, 67, expected) }

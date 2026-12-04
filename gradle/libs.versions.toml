@@ -15,8 +15,10 @@ datastore = "1.3.0"
 rootEncoder = "2.8.1"
 okhttp = "5.5.1"
 json = "20260814"
+googleAuth = "22.0.0"
 
 [libraries]
+google-auth = { module = "com.google.android.gms:play-services-auth", version.ref = "googleAuth" }
 androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }

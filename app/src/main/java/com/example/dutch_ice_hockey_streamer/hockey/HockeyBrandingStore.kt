@@ -13,11 +13,13 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 
 private const val MAX_LOGO_DATA_URL_CHARS = 420 * 1024
+const val DEFAULT_STANDBY_MESSAGE =
+    "While we wait for the game to continue, consider making a donation on the website."
 
 data class HockeyBranding(
     val broadcasterName: String = "",
     val startMessage: String = "",
-    val standbyMessage: String = "While we wait for the game to continue",
+    val standbyMessage: String = DEFAULT_STANDBY_MESSAGE,
     val endMessage: String = "Thank you for watching",
     val broadcasterLogoDataUrl: String = "",
     val scoreboardText: String = ""
@@ -63,7 +65,9 @@ class HockeyBrandingStore(private val context: Context) {
         HockeyBranding(
             broadcasterName = json.optString("broadcasterName"),
             startMessage = json.optString("startMessage"),
-            standbyMessage = json.optString("standbyMessage", HockeyBranding().standbyMessage),
+            standbyMessage = json.optString("standbyMessage", DEFAULT_STANDBY_MESSAGE).let {
+                if (it == LEGACY_DEFAULT_STANDBY_MESSAGE) DEFAULT_STANDBY_MESSAGE else it
+            },
             endMessage = json.optString("endMessage", HockeyBranding().endMessage),
             broadcasterLogoDataUrl = json.optString("broadcasterLogoDataUrl"),
             scoreboardText = json.optString("scoreboardText")
@@ -137,6 +141,7 @@ class HockeyBrandingStore(private val context: Context) {
     }
 
     private companion object {
+        const val LEGACY_DEFAULT_STANDBY_MESSAGE = "While we wait for the game to continue"
         const val MAX_SOURCE_BYTES = 12 * 1024 * 1024
         const val MAX_SOURCE_PIXELS = 100_000_000L
         const val MAX_LOGO_DIMENSION = 640
