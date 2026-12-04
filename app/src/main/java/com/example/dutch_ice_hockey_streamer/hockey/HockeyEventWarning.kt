@@ -1,6 +1,6 @@
 package com.example.dutch_ice_hockey_streamer.hockey
 
-import androidx.compose.material3.AlertDialog
+import com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -35,7 +35,7 @@ private fun HockeyWarning(warning: String?, label: String, title: String, onRetr
         Text(label, color = Color(0xFFFFC14D), fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
     if (expanded) {
-        AlertDialog(
+        StudioConfirmationDialog(
             onDismissRequest = { expanded = false },
             title = { Text(title) },
             text = { Text(warning) },

@@ -1,6 +1,8 @@
 package com.example.dutch_ice_hockey_streamer.youtube
 
 import android.graphics.Bitmap
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -13,6 +15,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.dutch_ice_hockey_streamer.OnboardingTestActivity
@@ -120,6 +124,7 @@ class StreamGameDialogDeviceTest {
                     onResume = { resumed++ },
                     onCancel = { closed++ })
             }
+
         }
         compose.onNodeWithText("Home vs\nAway").assertExists()
         compose.onNodeWithText("Sample rink", substring = true).assertExists()
@@ -137,6 +142,82 @@ class StreamGameDialogDeviceTest {
             assertEquals(1, forgot)
             assertEquals(1, resumed)
             assertEquals(1, closed)
+        }
+    }
+
+    @Test fun confirmationUsesPickerShellWithVisibleActionsAndClose() {
+        var closed = 0
+        var confirmed = 0
+        compose.setContent {
+            MaterialTheme {
+                com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog(
+                    onDismissRequest = { closed++ },
+                    title = { androidx.compose.material3.Text("Prepare preview") },
+                    text = { androidx.compose.material3.Text("Review the image before continuing.\n".repeat(80)) },
+                    confirmButton = {
+                        androidx.compose.material3.Button(onClick = { confirmed++ }) {
+                            androidx.compose.material3.Text("Use thumbnail")
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(onClick = { closed++ }) {
+                            androidx.compose.material3.Text("Cancel")
+                        }
+                    })
+            }
+        }
+        compose.onNodeWithText("Prepare preview").assertExists()
+        compose.onNodeWithContentDescription("Close").assertExists()
+        compose.onNodeWithText("Use thumbnail").performClick()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
+        compose.runOnIdle {
+            assertEquals(1, confirmed)
+            assertEquals(2, closed)
+        }
+    }
+
+    @Test fun landscapeConfirmationKeepsHeaderAndActionsAboveKeyboard() {
+        compose.runOnUiThread {
+            compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        }
+        try {
+            compose.waitUntil(5_000) {
+                compose.activity.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+            }
+            compose.setContent {
+                MaterialTheme {
+                    com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog(
+                        onDismissRequest = {},
+                        title = { androidx.compose.material3.Text("Correct game clock") },
+                        text = {
+                            androidx.compose.material3.OutlinedTextField(
+                                value = "10", onValueChange = {},
+                                label = { androidx.compose.material3.Text("Minutes") })
+                            androidx.compose.material3.Text("Additional details\n".repeat(80))
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.Button(onClick = {}) {
+                                androidx.compose.material3.Text("Apply")
+                            }
+                        })
+                }
+            }
+            compose.onNodeWithText("Minutes").performClick().performTextInput("1")
+            compose.onNodeWithText("Correct game clock").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Close").assertIsDisplayed()
+            val inputHeight = compose.onNodeWithText("Minutes").fetchSemanticsNode().boundsInRoot.height
+            assertTrue("The focused input must remain usable above the keyboard",
+                inputHeight >= 40 * compose.activity.resources.displayMetrics.density)
+            val instrumentation = InstrumentationRegistry.getInstrumentation()
+            val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            java.io.File(instrumentation.targetContext.cacheDir, "landscape-dialog-keyboard.png")
+                .outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            compose.onNodeWithText("Apply").assertIsDisplayed().performClick()
+        } finally {
+            compose.runOnUiThread {
+                compose.activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
         }
     }
 }

@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
+import com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -36,11 +34,11 @@ fun HockeyOperatorDialogs(
 ) {
     val game = state.activeGame ?: return
     when (dialog) {
-        HockeyOperatorDialog.OVERLAY -> AlertDialog(
+        HockeyOperatorDialog.OVERLAY -> StudioConfirmationDialog(
             onDismissRequest = onDismiss,
             title = { Text("Select hockey graphic") },
             text = {
-                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     HockeyGraphic.entries.forEach { graphic ->
                         OutlinedButton(
                             modifier = Modifier.fillMaxWidth(),
@@ -54,7 +52,7 @@ fun HockeyOperatorDialogs(
             },
             confirmButton = {}
         )
-        HockeyOperatorDialog.SCORE -> AlertDialog(
+        HockeyOperatorDialog.SCORE -> StudioConfirmationDialog(
             onDismissRequest = onDismiss,
             title = { Text("Adjust score") },
             text = {
@@ -106,7 +104,7 @@ internal fun ClockDialog(
     val secondValue = seconds.toIntOrNull()
     val valid = minuteValue != null && secondValue != null &&
         minuteValue in 0..20 && secondValue in 0..59 && (minuteValue != 20 || secondValue == 0)
-    AlertDialog(
+    StudioConfirmationDialog(
         onDismissRequest = onDismiss,
         title = { Text("Correct game clock") },
         text = {
@@ -154,11 +152,11 @@ internal fun PenaltyDialog(
     val awayRoster = penaltyRoster(state.prepared?.awayTeam)
     val roster = if (side == HockeySide.HOME) homeRoster else awayRoster
     val selectedPlayer = roster.firstOrNull { it.first == playerId }?.second ?: "No player selected"
-    AlertDialog(
+    StudioConfirmationDialog(
         onDismissRequest = onDismiss,
         title = { Text("Penalties") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Add penalty")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     HockeySide.entries.forEach { value ->

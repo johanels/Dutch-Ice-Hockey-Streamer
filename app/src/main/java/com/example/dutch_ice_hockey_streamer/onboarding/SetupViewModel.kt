@@ -16,6 +16,7 @@ import kotlinx.coroutines.launch
 data class SetupState(
     val loaded: Boolean = false,
     val busy: Boolean = false,
+    val operationMessage: String? = null,
     val progress: SetupProgress = SetupProgress(),
     val error: String? = null,
     val channels: List<YouTubeChannel> = emptyList(),
@@ -50,7 +51,7 @@ class SetupViewModel @JvmOverloads constructor(
 
     private fun work(action: suspend () -> Unit) {
         if (_state.value.busy) return
-        _state.value = _state.value.copy(busy = true, error = null)
+        _state.value = _state.value.copy(busy = true, error = null, operationMessage = null)
         viewModelScope.launch {
             try {
                 action()
@@ -62,7 +63,7 @@ class SetupViewModel @JvmOverloads constructor(
                 _state.value = _state.value.copy(error = if (e is YouTubeException) e.message
                     else "Could not complete setup. Check your connection or device storage and retry.")
             } finally {
-                _state.value = _state.value.copy(busy = false)
+                _state.value = _state.value.copy(busy = false, operationMessage = null)
             }
         }
     }
@@ -181,7 +182,8 @@ class SetupViewModel @JvmOverloads constructor(
         if (_state.value.creationNeedsReview) {
             throw YouTubeException("Check YouTube Studio for a previously created broadcast before creating another.")
         }
-        _state.value = _state.value.copy(creationNeedsReview = true)
+        _state.value = _state.value.copy(creationNeedsReview = true,
+            operationMessage = "Creating your YouTube broadcast...")
         val broadcast = youtube.create(accessToken, title.trim(), privacy, _state.value.progress.madeForKids,
             description.trim(), previewBeforeLive = true)
         _state.value = _state.value.copy(broadcasts = listOf(broadcast) + _state.value.broadcasts)
@@ -208,17 +210,23 @@ class SetupViewModel @JvmOverloads constructor(
         thumbnail: ByteArray? = null,
         thumbnailMime: String? = null
     ) {
-        _state.value = _state.value.copy(broadcast = null, destination = null)
+        _state.value = _state.value.copy(broadcast = null, destination = null,
+            operationMessage = "Preparing the YouTube private preview...")
         // Re-read before confirmation: visibility/binding may have changed in YouTube Studio.
         val fresh = youtube.preparePreview(token, broadcast.id)
         if (fresh.lifecycleStatus !in listOf("created", "ready", "testing")) {
             throw YouTubeException("This broadcast is no longer upcoming. Refresh and choose another.")
         }
+        _state.value = _state.value.copy(operationMessage = "Setting up the video stream...")
         val streamId = fresh.streamId.ifBlank {
             pendingStreams[fresh.id] ?: youtube.createStream(token).also { pendingStreams[fresh.id] = it }
         }
         if (fresh.streamId.isBlank()) youtube.bind(token, fresh.id, streamId)
-        if (thumbnail != null) youtube.setThumbnail(token, fresh.id, thumbnail, checkNotNull(thumbnailMime))
+        if (thumbnail != null) {
+            _state.value = _state.value.copy(operationMessage = "Uploading your thumbnail...")
+            youtube.setThumbnail(token, fresh.id, thumbnail, checkNotNull(thumbnailMime))
+        }
+        _state.value = _state.value.copy(operationMessage = "Getting the secure stream connection...")
         val destination = youtube.destination(token, streamId)
         _state.value = _state.value.copy(broadcast = fresh.copy(streamId = streamId), destination = destination)
     }
@@ -226,6 +234,7 @@ class SetupViewModel @JvmOverloads constructor(
     fun activateBroadcast(onActivated: (YouTubeDestination) -> Unit = {}) = work {
         val broadcast = _state.value.broadcast ?: return@work
         val destination = _state.value.destination ?: return@work
+        _state.value = _state.value.copy(operationMessage = "Starting video transmission...")
         persist(_state.value.progress.copy(recovery =
             BroadcastRecovery(_state.value.progress.channelId, broadcast.id, broadcast.streamId)))
         _state.value = _state.value.copy(activeBroadcast = broadcast, liveRequested = false, previewReady = false,

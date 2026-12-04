@@ -174,6 +174,10 @@ ready states, preserving other writable production settings and verifying the up
 Once RTMP connects, wait for active ingest, request `testing` (never `live`), and poll
 for `testing` before enabling the explicit Go live and record action. Surface preview
 timeouts/errors with a retry action; never treat RTMP connectivity as preview readiness.
+Use `StudioDialog` / `StudioConfirmationDialog` for every app-owned modal so it
+shares the game picker's panel, spacing, header and actions. Keep creation progress
+outside scrolling form content and disable editing/dismissal during mutations.
+Clear `operationMessage` on completion, failure and cancellation.
 Confirm channel/title/visibility before
 sending any video; stopping ingestion is not proof of broadcast completion.
 In-memory pending stream IDs prevent duplicate stream creation on bind retries

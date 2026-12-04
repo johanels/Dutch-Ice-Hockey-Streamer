@@ -272,7 +272,7 @@ internal fun ActiveHockeyGameCard(
 
 @Composable
 internal fun EndHockeyGameDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
+    com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog(
         onDismissRequest = onDismiss,
         title = { Text("End active game?") },
         text = { Text("This clears the saved game state, including the score, clock and penalties.") },

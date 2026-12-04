@@ -8,8 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -21,8 +21,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import com.example.dutch_ice_hockey_streamer.ui.StudioDialog
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryState
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyHttpMediaDownloader
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyScheduleGame
@@ -43,40 +42,33 @@ fun StreamGameDialog(
 ) {
     val division = state.preference?.division
     val games = state.games.takeIf { state.division?.id == division?.id && state.level == 3 }.orEmpty()
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.9f).widthIn(max = 720.dp),
-            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = onSettings) { Text("HockeyData settings") }
-                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        division?.let { Text(it.name, style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    }
-                    IconButton(onClick = onCancel) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
-                    }
-                }
-                if (state.loading || selecting) LinearProgressIndicator(Modifier.fillMaxWidth())
-                state.status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (division == null || !state.credentialsReady) {
-                    Text("Set up HockeyData and a preferred division first.")
-                } else {
-                    if (!state.loading && games.isEmpty()) {
-                        Text("No games available.")
-                        OutlinedButton(onClick = onRetry) { Text("Retry") }
-                    }
-                    LazyVerticalGrid(columns = GridCells.Fixed(2),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(games, key = { it.id }) { game ->
-                            val enabled = !state.loading && !selecting &&
-                                (state.activeGame == null || state.activeGame.gameId == game.id)
-                            StreamGameCard(game, enabled,
-                                blockedByActiveGame = state.activeGame != null && state.activeGame.gameId != game.id
-                            ) { onSelect(game) }
-                        }
-                    }
+    StudioDialog(onDismissRequest = onCancel, busy = selecting,
+        heading = {
+            OutlinedButton(onClick = onSettings, enabled = !selecting) { Text("HockeyData settings") }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                division?.let { Text(it.name, style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
+    ) {
+        if (state.loading || selecting) LinearProgressIndicator(Modifier.fillMaxWidth())
+        state.status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (division == null || !state.credentialsReady) {
+            Text("Set up HockeyData and a preferred division first.")
+        } else {
+            if (!state.loading && games.isEmpty()) {
+                Text("No games available.")
+                OutlinedButton(onClick = onRetry, enabled = !selecting) { Text("Retry") }
+            }
+            LazyVerticalGrid(columns = GridCells.Fixed(2),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(games, key = { it.id }) { game ->
+                    val enabled = !state.loading && !selecting &&
+                        (state.activeGame == null || state.activeGame.gameId == game.id)
+                    StreamGameCard(game, enabled,
+                        blockedByActiveGame = state.activeGame != null && state.activeGame.gameId != game.id
+                    ) { onSelect(game) }
                 }
             }
         }
@@ -94,44 +86,33 @@ fun ResumeBroadcastDialog(
     onResume: () -> Unit,
     onCancel: () -> Unit
 ) {
-    Dialog(onDismissRequest = { if (!busy) onCancel() },
-        properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.9f).widthIn(max = 720.dp),
-            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-            Column(Modifier.fillMaxSize().padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = onSettings, enabled = !busy) { Text("YouTube Settings") }
-                    Box(Modifier.weight(1f))
-                    IconButton(onClick = onCancel, enabled = !busy) {
-                        Icon(Icons.Default.Close, contentDescription = "Close")
-                    }
-                }
-                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (game != null) {
-                    StreamGameCard(game = game, enabled = false) {}
-                } else {
-                    Card(Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                        Text("Current game is unavailable.",
-                            modifier = Modifier.fillMaxWidth().padding(16.dp),
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.titleMedium)
-                    }
-                }
+    StudioDialog(onDismissRequest = onCancel, busy = busy,
+        heading = {
+            OutlinedButton(onClick = onSettings, enabled = !busy) { Text("YouTube Settings") }
+        },
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onForget, enabled = !busy) { Text("Forget broadcast") }
                 Spacer(Modifier.weight(1f))
-                Row(Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onForget, enabled = !busy) {
-                        Text("Forget broadcast")
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Button(onClick = onResume, enabled = authorized && !busy) {
-                        Text("Resume broadcast")
-                    }
+                Button(onClick = onResume, enabled = authorized && !busy) { Text("Resume broadcast") }
+            }
+        }
+    ) {
+        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (game != null) {
+                StreamGameCard(game = game, enabled = false) {}
+            } else {
+                Card(Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+                    Text("Current game is unavailable.",
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.titleMedium)
                 }
             }
         }

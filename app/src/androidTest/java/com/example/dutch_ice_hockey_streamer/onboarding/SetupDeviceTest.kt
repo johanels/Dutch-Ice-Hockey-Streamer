@@ -19,8 +19,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -42,6 +46,8 @@ import org.junit.Rule
 import org.junit.Test
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class SetupDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<OnboardingTestActivity>()
@@ -202,6 +208,71 @@ class SetupDeviceTest {
         assertFalse(requests.any { it.url.pathSegments.last() == "transition" })
         assertEquals("private", model.state.value.broadcast?.privacy)
         assertFalse(File(context.noBackupFilesDir, "onboarding.json").readText().contains("fake-stream-key"))
+    }
+
+    @Test fun broadcastCreationShowsPersistentFeedbackAndBlocksDuplicateSubmission() = runBlocking {
+        val creating = CountDownLatch(1)
+        val releaseCreation = CountDownLatch(1)
+        val broadcast = """{"id":"broadcast","snippet":{"title":"Test"},
+            "status":{"privacyStatus":"private","lifeCycleStatus":"ready"},
+            "contentDetails":{"enableAutoStart":false,"monitorStream":{"enableMonitorStream":true}}}"""
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val body = when (request.url.pathSegments.last()) {
+                "channels" -> """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+                "liveBroadcasts" -> if (request.method == "POST") {
+                    creating.countDown()
+                    check(releaseCreation.await(10, TimeUnit.SECONDS))
+                    broadcast
+                } else """{"items":[$broadcast]}"""
+                "liveStreams" -> if (request.method == "POST") """{"id":"stream"}"""
+                    else """{"items":[{"cdn":{"ingestionInfo":{"rtmpsIngestionAddress":"rtmps://example.test/live2","streamName":"fake-key"}}}]}"""
+                "bind" -> """{"id":"broadcast"}"""
+                "set" -> """{"items":[]}"""
+                else -> error("Unexpected YouTube request")
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
+        withTimeout(5_000) { model.state.first { it.progress.useYouTube && !it.busy } }
+        var started = 0
+        compose.setContent {
+            MaterialTheme {
+                val state by model.state.collectAsState()
+                com.example.dutch_ice_hockey_streamer.ui.StudioDialog(
+                    onDismissRequest = {},
+                    busy = state.busy,
+                    heading = { Text("YouTube stream") }
+                ) {
+                    YouTubeBroadcastScreen(model, {}, {}, {}, { started++ },
+                        thumbnail = byteArrayOf(1, 2, 3) to "image/jpeg",
+                        gameDetails = HockeyBroadcastDetails("game", "Home vs Away", "Details"),
+                        showHeader = false)
+                }
+            }
+        }
+        try {
+            compose.onNodeWithText("Create and start streaming").performScrollTo().performClick()
+            assertTrue(creating.await(5, TimeUnit.SECONDS))
+            compose.onNodeWithText("Creating your YouTube broadcast...").assertExists()
+            compose.onNodeWithText("Please wait. This can take a few seconds. You are not live.").assertExists()
+            compose.onNodeWithText("Preparing stream...").assertIsNotEnabled()
+            compose.onNodeWithText("Title").assertIsNotEnabled()
+            compose.onNodeWithContentDescription("Close").assertIsNotEnabled()
+            val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+            File(instrumentation.targetContext.cacheDir, "broadcast-creation-progress.png").outputStream().use {
+                assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        } finally {
+            releaseCreation.countDown()
+        }
+        compose.waitUntil(5_000) { started == 1 }
+        assertNull(model.state.value.operationMessage)
+        assertFalse(model.state.value.busy)
     }
 
     @Test fun silentRefreshChecksSavedChannelBeforeLoadingBroadcasts() = runBlocking {

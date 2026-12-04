@@ -50,6 +50,8 @@ import com.example.dutch_ice_hockey_streamer.onboarding.*
 import com.example.dutch_ice_hockey_streamer.youtube.broadcastDetails
 import com.example.dutch_ice_hockey_streamer.youtube.StreamGameDialog
 import com.example.dutch_ice_hockey_streamer.youtube.ResumeBroadcastDialog
+import com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog
+import com.example.dutch_ice_hockey_streamer.ui.StudioDialog
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 import kotlinx.coroutines.launch
 
@@ -260,7 +262,7 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     if (confirmGoLive) {
-                                        AlertDialog(
+                                        StudioConfirmationDialog(
                                             onDismissRequest = { confirmGoLive = false },
                                             title = { Text("Go live on YouTube?") },
                                             text = { Text("Start local recording and make this broadcast live for its selected audience.") },
@@ -272,7 +274,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     if (confirmLocalStop) {
-                                        AlertDialog(
+                                        StudioConfirmationDialog(
                                             onDismissRequest = { confirmLocalStop = false },
                                             title = { Text("Stop locally?") },
                                             text = { Text("This stops video and recording on this device. It does not end the YouTube broadcast. Check and end it in YouTube Studio.") },
@@ -284,7 +286,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     if (confirmFinishDisconnected) {
-                                        AlertDialog(
+                                        StudioConfirmationDialog(
                                             onDismissRequest = { confirmFinishDisconnected = false },
                                             title = { Text("End YouTube broadcast?") },
                                             text = { Text("The video connection is not active. End the broadcast on YouTube and stop any local recording?") },
@@ -340,15 +342,18 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     if (currentScreen == "youtubeBroadcast") {
-                                        androidx.compose.ui.window.Dialog(
+                                        StudioDialog(
                                             onDismissRequest = {
                                                 if (!setupState.busy) { setup.clearBroadcast(); currentScreen = "preview" }
                                             },
-                                            properties = androidx.compose.ui.window.DialogProperties(
-                                                usePlatformDefaultWidth = false, dismissOnClickOutside = false)
+                                            busy = setupState.busy,
+                                            heading = {
+                                                OutlinedButton(enabled = !setupState.busy,
+                                                    onClick = { setup.clearBroadcast(); currentScreen = "youtubeForStream" }) {
+                                                    Text("YouTube Settings")
+                                                }
+                                            }
                                         ) {
-                                            Surface(Modifier.fillMaxWidth(0.9f).fillMaxHeight(0.9f).widthIn(max = 720.dp),
-                                                shape = MaterialTheme.shapes.large) {
                                                 val hockey: HockeyDiscoveryViewModel =
                                                     androidx.lifecycle.viewmodel.compose.viewModel()
                                                 val hockeyState by hockey.state.collectAsState()
@@ -361,8 +366,8 @@ class MainActivity : ComponentActivity() {
                                                         thumbnail = null
                                                     },
                                                     thumbnail = thumbnail,
-                                                    gameDetails = hockeyState.broadcastDetails())
-                                            }
+                                                    gameDetails = hockeyState.broadcastDetails(),
+                                                    showHeader = false)
                                         }
                                     }
                                     if (currentScreen == "streamThumbnail") {
@@ -370,8 +375,8 @@ class MainActivity : ComponentActivity() {
                                             kotlinx.coroutines.delay(600)
                                             thumbnailCaptureRequest++
                                         }
-                                        AlertDialog(
-                                            onDismissRequest = {},
+                                        StudioConfirmationDialog(
+                                            onDismissRequest = { currentScreen = "preview" },
                                             title = { Text("YouTube thumbnail") },
                                             text = {
                                                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -439,7 +444,7 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     if (confirmForgetRecovery) {
-                                        AlertDialog(
+                                        StudioConfirmationDialog(
                                             onDismissRequest = { confirmForgetRecovery = false },
                                             title = { Text("Forget saved broadcast?") },
                                             text = { Text("This does not end the broadcast on YouTube. Check YouTube Studio first.") },

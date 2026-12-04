@@ -54,6 +54,12 @@ scheduled local time/timezone, venue, and broadcaster. Review before creating.
 Lineups, credentials, internal IDs and raw HockeyData responses are excluded.
 Existing YouTube broadcasts are not renamed and their audience is not changed. Preparing a ready broadcast may enable its private monitor; other production settings are preserved.
 
+All app-owned dialogs share the game picker's large rounded panel, header close
+control, scrollable content, and consistent action layout. Broadcast creation
+shows persistent progress messages for creation, preview preparation, stream
+setup, thumbnail upload, and connection setup. Editing and dismissal are disabled
+while those operations are running; preparation never makes the broadcast live.
+
 The preview waits for camera and microphone permission before initializing capture.
 If access is denied, use **Allow camera and microphone**, or **Open App settings**
 if Android no longer offers the prompt. Approval opens the preview immediately;

@@ -130,7 +130,7 @@ fun ConnectionsScreen(
         }
 
         if (showDialog) {
-            AlertDialog(
+            com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog(
                 onDismissRequest = { showDialog = false },
                 title = { Text(if (editingId == null) "Add RTMP Connection" else "Edit RTMP Connection") },
                 text = {

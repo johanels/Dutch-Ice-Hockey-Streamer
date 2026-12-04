@@ -329,7 +329,7 @@ internal fun StopStreamConfirmation(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog(
         onDismissRequest = onDismiss,
         title = { Text("Stop stream?") },
         text = {
