@@ -26,6 +26,7 @@ import com.example.dutch_ice_hockey_streamer.youtube.YOUTUBE_SCOPE
 import com.example.dutch_ice_hockey_streamer.youtube.YouTubeDestination
 import com.example.dutch_ice_hockey_streamer.youtube.HockeyBroadcastDetails
 import com.example.dutch_ice_hockey_streamer.youtube.youtubeText
+import com.example.dutch_ice_hockey_streamer.ui.StudioDialog
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -154,13 +155,15 @@ fun YouTubeBroadcastScreen(
     onStart: (YouTubeDestination) -> Unit,
     thumbnail: Pair<ByteArray, String>? = null,
     gameDetails: HockeyBroadcastDetails? = null,
-    showHeader: Boolean = true
+    showHeader: Boolean = true,
+    onChangeAccount: () -> Unit = onSettings
 ) {
     val state by model.state.collectAsState()
     var title by rememberSaveable(gameDetails?.gameId) { mutableStateOf(gameDetails?.title.orEmpty()) }
     var description by rememberSaveable(gameDetails?.gameId) { mutableStateOf(gameDetails?.description.orEmpty()) }
     var privacy by rememberSaveable { mutableStateOf("unlisted") }
     var reviewCreation by remember { mutableStateOf(false) }
+    var chooseChannel by remember { mutableStateOf(false) }
     val keyboard = LocalSoftwareKeyboardController.current
     LaunchedEffect(Unit) { refreshAuthorization() }
     LaunchedEffect(state.destination, state.busy) {
@@ -198,45 +201,56 @@ fun YouTubeBroadcastScreen(
             .verticalScroll(rememberScrollState()).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            Text("Channel: ${state.progress.channelName}")
-            if (state.broadcasts.isNotEmpty()) {
-                Text("Scheduled broadcasts", style = MaterialTheme.typography.titleMedium)
-                state.broadcasts.forEach { broadcast ->
-                    OutlinedCard(onClick = {
-                        keyboard?.hide()
-                        model.prepareBroadcast(broadcast, thumbnail?.first, thumbnail?.second)
-                    },
-                        enabled = !state.busy && state.authorized && thumbnail != null, modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
-                            Text(broadcast.title, style = MaterialTheme.typography.titleSmall)
-                            Text(listOf(scheduledTime(broadcast.scheduledStartTime), broadcast.privacy)
-                                .filter { it.isNotBlank() }.joinToString(" · "))
+            OutlinedButton(onClick = { chooseChannel = true }, enabled = !state.busy) {
+                Text("Channel: ${state.progress.channelName.ifBlank { "Choose Channel" }}")
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Scheduled Broadcasts", style = MaterialTheme.typography.titleMedium)
+                    if (state.broadcasts.isEmpty()) Text("No scheduled broadcasts available.")
+                    state.broadcasts.forEach { broadcast ->
+                        OutlinedCard(onClick = {
+                            keyboard?.hide()
+                            model.prepareBroadcast(broadcast, thumbnail?.first, thumbnail?.second)
+                        },
+                            enabled = !state.busy && state.authorized && thumbnail != null,
+                            modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text(broadcast.title, style = MaterialTheme.typography.titleSmall)
+                                Text(listOf(scheduledTime(broadcast.scheduledStartTime), broadcast.privacy)
+                                    .filter { it.isNotBlank() }.joinToString(" · "))
+                            }
                         }
                     }
                 }
             }
-            OutlinedTextField(value = title, onValueChange = { title = it.youtubeText(100) },
-                label = { Text("Title") }, enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = description,
-                onValueChange = { description = it.youtubeText(5000) },
-                label = { Text("Description") }, enabled = !state.busy, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("private", "unlisted", "public").forEach { value ->
-                    FilterChip(selected = privacy == value, enabled = !state.busy, onClick = { privacy = value },
-                        label = { Text(value.replaceFirstChar(Char::uppercaseChar)) })
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("New Broadcast:", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(value = title, onValueChange = { title = it.youtubeText(100) },
+                        label = { Text("Title") }, enabled = !state.busy, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(value = description,
+                        onValueChange = { description = it.youtubeText(5000) },
+                        label = { Text("Description") }, enabled = !state.busy, minLines = 4, maxLines = 8, modifier = Modifier.fillMaxWidth())
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("private", "unlisted", "public").forEach { value ->
+                            FilterChip(selected = privacy == value, enabled = !state.busy, onClick = { privacy = value },
+                                label = { Text(value.replaceFirstChar(Char::uppercaseChar)) })
+                        }
+                    }
+                    if (state.creationNeedsReview && !state.busy) {
+                        Text("Check YouTube Studio for a previously created broadcast before creating another.")
+                        TextButton(enabled = !state.busy, onClick = { reviewCreation = true }) { Text("Create another broadcast") }
+                    }
+                    Button(enabled = !state.busy && state.authorized && title.isNotBlank() &&
+                        !state.creationNeedsReview && thumbnail != null,
+                        onClick = {
+                            keyboard?.hide()
+                            model.createAndPrepareBroadcast(title, privacy, description, thumbnail?.first, thumbnail?.second)
+                        }) {
+                        Text(if (state.busy && state.operationMessage != null) "Preparing stream..." else "Create and start streaming")
+                    }
                 }
-            }
-            if (state.creationNeedsReview && !state.busy) {
-                Text("Check YouTube Studio for a previously created broadcast before creating another.")
-                TextButton(enabled = !state.busy, onClick = { reviewCreation = true }) { Text("Create another broadcast") }
-            }
-            Button(enabled = !state.busy && state.authorized && title.isNotBlank() &&
-                !state.creationNeedsReview && thumbnail != null,
-                onClick = {
-                    keyboard?.hide()
-                    model.createAndPrepareBroadcast(title, privacy, description, thumbnail?.first, thumbnail?.second)
-                }) {
-                Text(if (state.busy && state.operationMessage != null) "Preparing stream..." else "Create and start streaming")
             }
         }
     }
@@ -246,5 +260,25 @@ fun YouTubeBroadcastScreen(
             text = { Text("Check YouTube Studio first. A previous request may have created a broadcast.") },
             confirmButton = { TextButton(onClick = { model.acknowledgeCreationReview(); reviewCreation = false }) { Text("Continue") } },
             dismissButton = { TextButton(onClick = { reviewCreation = false }) { Text("Cancel") } })
+    }
+    if (chooseChannel) {
+        StudioDialog(onDismissRequest = { chooseChannel = false }, busy = state.busy,
+            title = "YouTube Channel", onBack = { chooseChannel = false }) {
+            if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Text("Choose an authorized channel, or use Google to select another account or Brand channel.")
+                state.channels.forEach { channel ->
+                    OutlinedButton(enabled = !state.busy, onClick = {
+                        model.selectChannel(channel, loadScheduled = true)
+                        chooseChannel = false
+                    }) { Text("Use ${channel.name}") }
+                }
+                Button(enabled = !state.busy, onClick = onChangeAccount) {
+                    Text("Change Google Account / Channel")
+                }
+            }
+        }
     }
 }

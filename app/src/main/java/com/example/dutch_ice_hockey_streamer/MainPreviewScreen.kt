@@ -24,6 +24,11 @@ import androidx.camera.core.*
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.video.VideoCapture
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -54,6 +59,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,6 +86,8 @@ import com.example.dutch_ice_hockey_streamer.hockey.HockeyEventWarning
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyRecoveryWarning
 import com.example.dutch_ice_hockey_streamer.hockey.HockeySaveWarning
 import com.example.dutch_ice_hockey_streamer.hockey.visibleEventWarning
+import com.example.dutch_ice_hockey_streamer.youtube.awaitHockeyThumbnail
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -270,6 +278,40 @@ internal fun cameraRailActionHeight(availableHeight: Dp, hasActiveGame: Boolean)
 private val LocalCameraRailActionHeight = staticCompositionLocalOf { 26.dp }
 
 @Composable
+internal fun YouTubeRecordAction(
+    managed: Boolean,
+    previewReady: Boolean,
+    liveRequested: Boolean,
+    busy: Boolean,
+    recording: Boolean,
+    modifier: Modifier = Modifier,
+    onGoLive: () -> Unit,
+    onToggleRecording: () -> Unit
+) {
+    val awaitingGoLive = managed && !liveRequested
+    val ready = awaitingGoLive && previewReady && !busy
+    val background = if (ready) {
+        val transition = rememberInfiniteTransition(label = "YouTube ready")
+        val pulse by transition.animateFloat(0.35f, 1f,
+            animationSpec = infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "Orange pulse")
+        androidx.compose.ui.graphics.lerp(Color(0xFF8A4B08), Color(0xFFFF9800), pulse)
+    } else null
+    CameraRailAction(null,
+        contentDescription = when {
+            ready -> "Go Live and Record"
+            awaitingGoLive -> "Waiting for YouTube Preview"
+            recording -> "Stop recording"
+            else -> "Start recording"
+        },
+        modifier = modifier.semantics {
+            if (ready) stateDescription = "YouTube private preview ready; not live"
+        },
+        alert = recording && !awaitingGoLive, background = background, emoji = "📼",
+        enabled = !awaitingGoLive || ready,
+        onClick = if (awaitingGoLive) onGoLive else onToggleRecording)
+}
+
+@Composable
 private fun CameraRailAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector?,
     contentDescription: String,
@@ -353,7 +395,12 @@ fun MainPreviewScreen(
     onStopStreaming: () -> Unit = viewModel::stopStreamingAndRecording,
     thumbnailCaptureRequest: Int = 0,
     onThumbnailCaptured: (ByteArray, String) -> Unit = { _, _ -> },
-    onThumbnailCaptureFailed: (String) -> Unit = {}
+    onThumbnailCaptureFailed: (String) -> Unit = {},
+    youTubeManaged: Boolean = false,
+    youTubePreviewReady: Boolean = false,
+    youTubeLiveRequested: Boolean = false,
+    youTubeBusy: Boolean = false,
+    onYouTubeRecord: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val hockeyViewModel: HockeyDiscoveryViewModel = viewModel()
@@ -953,6 +1000,20 @@ fun MainPreviewScreen(
 
     LaunchedEffect(thumbnailCaptureRequest) {
         if (thumbnailCaptureRequest == 0) return@LaunchedEffect
+        val prepared = hockeyViewModel.state.value.prepared
+        if (prepared == null || listOf("HOME", "AWAY").any { prepared.media[it].isNullOrBlank() }) {
+            onThumbnailCaptureFailed("Team logos are unavailable. In HockeyData settings, end the active game, refresh its images, and select it again.")
+            return@LaunchedEffect
+        }
+        try {
+            awaitHockeyThumbnail(prepared.game.id) { viewModel.overlayWebView(HOCKEY_INTERNAL_OVERLAY_ID) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: java.io.IOException) {
+            Log.w("Thumbnail", "Team logos or the Start graphic did not become ready")
+            onThumbnailCaptureFailed(checkNotNull(e.message))
+            return@LaunchedEffect
+        }
         captureCompositedPreview(
             onCapture = { bitmap ->
                 try {
@@ -993,8 +1054,6 @@ fun MainPreviewScreen(
         add(selectedCamera?.focalLength35mm?.let { "${it}mm" } ?: "--mm")
         add("WB:${appSettings.whiteBalance}")
         add("EV:${if (appSettings.exposureCompensation > 0) "+" else ""}${appSettings.exposureCompensation}")
-        add("O1: ${overlayPollLatencyMs?.let { "$it ms" } ?: "--"}")
-        add("O2: ${socialStreamMessageAgeMs?.let { "${(it / 1000).roundToInt()}s" } ?: "--"}")
         add("CPU: ${appCpuPercent?.let { "%.0f%%".format(Locale.US, it) } ?: "--"}")
         add(batteryTemperatureC?.let { "%.1f°C".format(Locale.US, it) } ?: "--")
         add(activeConnectionTitle)
@@ -1223,13 +1282,15 @@ fun MainPreviewScreen(
                                     if (isStreaming) confirmStopStream = true else onToggleStreaming()
                                 }
                             )
-                            CameraRailAction(
-                                null,
-                                if (isRecording) "Stop recording" else "Start recording",
+                            YouTubeRecordAction(
+                                managed = youTubeManaged,
+                                previewReady = youTubePreviewReady && isStreaming,
+                                liveRequested = youTubeLiveRequested,
+                                busy = youTubeBusy,
+                                recording = isRecording,
                                 modifier = Modifier.weight(1f),
-                                alert = isRecording,
-                                emoji = "📼",
-                                onClick = { viewModel.toggleRecording() }
+                                onGoLive = onYouTubeRecord,
+                                onToggleRecording = viewModel::toggleRecording
                             )
                         }
 

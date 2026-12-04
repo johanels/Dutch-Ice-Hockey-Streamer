@@ -92,6 +92,16 @@ window.finishHockeyMedia=function(version,count) {
  window.hockeyMediaVersion=version; window.hockeyMediaComplete=true;
  return true;
 };
+window.hockeyThumbnailReady=function(gameId) {
+ if(!window.hockeyMediaComplete || !window.hockeyBrandLogoReceived ||
+   root.dataset.gameId!==gameId || root.dataset.graphic!=='START' ||
+   root.dataset.mediaVersion!==window.hockeyMediaVersion || !media.HOME || !media.AWAY) return false;
+ for(const side of ['HOME','AWAY']) {
+   const img=root.querySelector(`.start-crest[data-side="${side}"] img`);
+   if(!img || img.getAttribute('src')!==media[side]) return false;
+ }
+ return Array.from(root.querySelectorAll('img')).every(img=>img.complete && img.naturalWidth>0);
+};
 function el(tag, cls, text) { const n=document.createElement(tag); if(cls)n.className=cls; if(text)n.textContent=text; return n }
 function teamTitle(side,name) {
  const title=el('span','team-title'); title.dataset.side=side;
@@ -189,6 +199,9 @@ window.updateHockey=function(d) {
  if(cardGraphic && cardRenderKey===lastCardRenderKey) return;
  lastCardRenderKey=cardRenderKey;
  root.replaceChildren();
+ root.dataset.gameId=d.gameId || '';
+ root.dataset.graphic=graphic;
+ root.dataset.mediaVersion=window.hockeyMediaVersion || '';
  if(graphic==='START') {
    startGraphic(d);
  } else if(graphic==='STANDBY' || graphic==='END') {

@@ -178,6 +178,16 @@ Use `StudioDialog` / `StudioConfirmationDialog` for every app-owned modal so it
 shares the game picker's panel, spacing, header and actions. Keep creation progress
 outside scrolling form content and disable editing/dismissal during mutations.
 Clear `operationMessage` on completion, failure and cancellation.
+Thumbnail and confirmation headers have centered titles, back and close actions.
+Gate thumbnail PixelCopy on `hockeyThumbnailReady(gameId)`: the current Start
+graphic, matching media version, both decoded API team logos and any branding
+image must be rendered. A timeout/missing logo is an explicit capture failure,
+not permission to capture a placeholder. Keep recapture/use actions outside the
+responsive image area. Channel switching requires explicit authorized selection
+and reloading scheduled broadcasts; never silently accept a mismatched account.
+Show private-preview preparation/errors in a centered modal, not a preview
+banner. When connected preview is ready, pulse the record control orange and
+open go-live confirmation on tap; never auto-start recording or publishing.
 Confirm channel/title/visibility before
 sending any video; stopping ingestion is not proof of broadcast completion.
 In-memory pending stream IDs prevent duplicate stream creation on bind retries

@@ -28,6 +28,68 @@ import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
 class HockeyMediaDeviceTest {
+    @Test fun thumbnailReadinessRequiresCurrentGameAndDecodedTeamLogos() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val loaded = CountDownLatch(1)
+        lateinit var webView: WebView
+        val image = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888)
+        image.eraseColor(android.graphics.Color.RED)
+        val bytes = ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
+        image.recycle()
+        val dataUrl = JSONObject.quote("data:image/png;base64," + Base64.encodeToString(bytes, Base64.NO_WRAP))
+        fun evaluate(script: String): String {
+            val done = CountDownLatch(1)
+            val answer = AtomicReference<String>()
+            instrumentation.runOnMainSync {
+                webView.evaluateJavascript(script) { answer.set(it); done.countDown() }
+            }
+            assertTrue("Overlay script did not finish", done.await(5, TimeUnit.SECONDS))
+            return answer.get()
+        }
+        instrumentation.runOnMainSync {
+            webView = WebView(instrumentation.targetContext)
+            webView.settings.javaScriptEnabled = true
+            webView.settings.allowFileAccess = true
+            webView.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) { loaded.countDown() }
+            }
+            webView.loadUrl("file:///android_asset/hockey.html")
+        }
+        try {
+            assertTrue(loaded.await(10, TimeUnit.SECONDS))
+            assertEquals("false", evaluate("""
+                window.setHockeyMediaChunk('missing',{HOME:$dataUrl});
+                window.finishHockeyMedia('missing',1);
+                window.updateHockey({gameId:'game',graphic:'START',broadcasterLogoDataUrl:''});
+                window.hockeyThumbnailReady('game');
+            """.trimIndent()))
+            assertEquals("false", evaluate("""
+                window.setHockeyMediaChunk('complete',{HOME:$dataUrl,AWAY:$dataUrl});
+                window.finishHockeyMedia('complete',2);
+                window.hockeyThumbnailReady('game');
+            """.trimIndent()))
+            evaluate("window.updateHockey({gameId:'game',graphic:'START',broadcasterLogoDataUrl:''})")
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            var ready = false
+            while (!ready && System.nanoTime() < deadline) {
+                ready = evaluate("window.hockeyThumbnailReady('game')") == "true"
+                if (!ready) Thread.sleep(50)
+            }
+            assertTrue("Both decoded team logos must enable capture", ready)
+            assertEquals("false", evaluate("window.hockeyThumbnailReady('other-game')"))
+            assertEquals("false", evaluate("""
+                document.querySelector('.start-crest img').src='data:image/png;base64,broken';
+                window.hockeyThumbnailReady('game');
+            """.trimIndent()))
+            assertEquals("false", evaluate("""
+                window.updateHockey({gameId:'game',graphic:'SCOREBOARD'});
+                window.hockeyThumbnailReady('game');
+            """.trimIndent()))
+        } finally {
+            instrumentation.runOnMainSync { webView.destroy() }
+        }
+    }
+
     @Test fun deletingGameMediaCachePreservesOtherEntries() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(base.cacheDir, "hockey-cache-test-${System.nanoTime()}")

@@ -110,7 +110,7 @@ class SetupViewModel @JvmOverloads constructor(
             val channels = youtube.channels(accessToken)
             if (channels.isEmpty()) throw YouTubeException("No YouTube channel was returned. Create a channel or choose a different Google account.")
             if (loadScheduled) {
-                if (channels.singleOrNull()?.id != _state.value.progress.channelId) {
+                if (channels.none { it.id == _state.value.progress.channelId }) {
                     throw YouTubeException("The authorized channel does not match the saved channel. Open YouTube Settings to reconnect and confirm it.")
                 }
                 val broadcasts = youtube.broadcasts(accessToken)
@@ -121,12 +121,15 @@ class SetupViewModel @JvmOverloads constructor(
         }
     }
 
-    fun selectChannel(channel: YouTubeChannel) = work {
+    fun selectChannel(channel: YouTubeChannel, loadScheduled: Boolean = false) = work {
         require(channel in _state.value.channels)
         val changed = channel.id != _state.value.progress.channelId
         persist(_state.value.progress.copy(channelId = channel.id, channelName = channel.name, useYouTube = true))
         if (changed) pendingStreams.clear()
         _state.value = _state.value.copy(broadcasts = emptyList(), broadcast = null, destination = null)
+        if (loadScheduled) {
+            _state.value = _state.value.copy(broadcasts = youtube.broadcasts(checkedToken()))
+        }
     }
 
     fun useYouTube(enabled: Boolean) = work {
@@ -153,7 +156,7 @@ class SetupViewModel @JvmOverloads constructor(
     }
 
     private fun checkedToken(): String {
-        if (!_state.value.authorized || _state.value.channels.singleOrNull()?.id != _state.value.progress.channelId) {
+        if (!_state.value.authorized || _state.value.channels.none { it.id == _state.value.progress.channelId }) {
             throw YouTubeException("Reconnect and confirm the saved YouTube channel before continuing.")
         }
         return token ?: throw YouTubeException("Reconnect your Google account.")

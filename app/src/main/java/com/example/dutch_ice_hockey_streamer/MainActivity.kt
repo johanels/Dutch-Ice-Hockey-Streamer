@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.WindowManager
 import android.widget.Toast
-import android.graphics.BitmapFactory
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -20,9 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -30,14 +26,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import com.example.dutch_ice_hockey_streamer.logging.AppLog
 import com.example.dutch_ice_hockey_streamer.logging.LogsScreen
 import androidx.core.content.ContextCompat
@@ -52,6 +43,8 @@ import com.example.dutch_ice_hockey_streamer.youtube.StreamGameDialog
 import com.example.dutch_ice_hockey_streamer.youtube.ResumeBroadcastDialog
 import com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog
 import com.example.dutch_ice_hockey_streamer.ui.StudioDialog
+import com.example.dutch_ice_hockey_streamer.youtube.YouTubeThumbnailDialog
+import com.example.dutch_ice_hockey_streamer.youtube.YouTubePreviewStatusDialog
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 import kotlinx.coroutines.launch
 
@@ -89,7 +82,6 @@ class MainActivity : ComponentActivity() {
                     var permissionsRequested by rememberSaveable { mutableStateOf(false) }
                     val setupState by setup.state.collectAsState()
                     val connected by viewModel.isStreaming.collectAsState()
-                    val reconnecting by viewModel.isReconnecting.collectAsState()
                     var confirmGoLive by remember { mutableStateOf(false) }
                     var confirmLocalStop by remember { mutableStateOf(false) }
                     var confirmFinishDisconnected by remember { mutableStateOf(false) }
@@ -97,6 +89,10 @@ class MainActivity : ComponentActivity() {
                     var thumbnailCaptureRequest by rememberSaveable { mutableIntStateOf(0) }
                     var thumbnail by remember { mutableStateOf<Pair<ByteArray, String>?>(null) }
                     var thumbnailError by remember { mutableStateOf<String?>(null) }
+                    var previewStatusDismissed by remember { mutableStateOf(false) }
+                    LaunchedEffect(setupState.activeBroadcast?.id, connected, setupState.busy, setupState.error) {
+                        previewStatusDismissed = false
+                    }
                     val authorizeYouTube = rememberYouTubeAuthorization(setup)
                     val refreshYouTube = rememberSilentYouTubeAuthorization(setup)
                     val refreshYouTubeRecovery = rememberSilentYouTubeAuthorization(setup, loadScheduled = false)
@@ -129,14 +125,14 @@ class MainActivity : ComponentActivity() {
                             "youtubeBroadcast" -> {
                                 if (!setupState.busy) {
                                     setup.clearBroadcast()
-                                    currentScreen = "preview"
+                                    currentScreen = "streamThumbnail"
                                 }
                             }
                             "youtubeForStream" -> if (!setupState.busy) currentScreen = "youtubeBroadcast"
                             "youtubeRecovery" -> if (!setupState.busy) currentScreen = "preview"
                             "youtubeRecoverySettings" -> if (!setupState.busy) currentScreen = "youtubeRecovery"
                             "selectStreamGame" -> currentScreen = "preview"
-                            "streamThumbnail" -> currentScreen = "preview"
+                            "streamThumbnail" -> currentScreen = "selectStreamGame"
                             "hockeyForStream" -> currentScreen = "selectStreamGame"
                             "preview" -> {
                                 val now = SystemClock.elapsedRealtime()
@@ -215,51 +211,42 @@ class MainActivity : ComponentActivity() {
                                                 setup.finishActiveBroadcast { viewModel.stopStreamingAndRecording() }
                                             }
                                         },
-                                        thumbnailCaptureRequest = thumbnailCaptureRequest,
+                                        thumbnailCaptureRequest = if (currentScreen == "streamThumbnail") thumbnailCaptureRequest else 0,
                                         onThumbnailCaptured = { bytes, mime ->
-                                        thumbnail = bytes to mime
-                                        thumbnailError = null
-                                        thumbnailCaptureRequest = 0
+                                            if (currentScreen == "streamThumbnail") {
+                                                thumbnail = bytes to mime
+                                                thumbnailError = null
+                                                thumbnailCaptureRequest = 0
+                                            }
                                         },
                                         onThumbnailCaptureFailed = {
-                                        thumbnailError = it
-                                        thumbnailCaptureRequest = 0
-                                        }
-                                    )
-                                    if (currentScreen == "preview" && setupState.activeBroadcast != null) {
-                                        Surface(Modifier.align(Alignment.TopCenter).padding(8.dp),
-                                            color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-                                            Column(Modifier.padding(8.dp),
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                                Text(if (setupState.liveRequested)
-                                                    "Go-live requested. Verify broadcast status in YouTube Studio."
-                                                else if (setupState.previewReady) "YouTube private preview ready; not live"
-                                                else "Preparing YouTube private preview; not live")
-                                                if (reconnecting) Text("Connection lost. Retrying YouTube…")
-                                                setupState.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                                if (setupState.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                                if (!setupState.liveRequested) Button(
-                                                    enabled = connected && setupState.previewReady && !setupState.busy,
-                                                    onClick = { confirmGoLive = true }
-                                                ) { Text("Go live and record") }
-                                                if (connected && !setupState.liveRequested &&
-                                                    !setupState.previewReady && !setupState.busy) {
-                                                    TextButton(onClick = { setup.startYouTubePreview() }) {
-                                                        Text("Retry YouTube preview")
-                                                    }
-                                                }
-                                                if (!connected && setupState.liveRequested && !setupState.busy) {
-                                                    TextButton(onClick = { confirmFinishDisconnected = true }) {
-                                                        Text("End YouTube broadcast")
-                                                    }
-                                                }
-                                                if (setupState.error != null && !setupState.busy) {
-                                                    TextButton(onClick = { confirmLocalStop = true }) {
-                                                        Text("Stop video and recording locally")
-                                                    }
-                                                }
+                                            if (currentScreen == "streamThumbnail") {
+                                                thumbnailError = it
+                                                thumbnailCaptureRequest = 0
+                                            }
+                                        },
+                                        youTubeManaged = setupState.activeBroadcast != null,
+                                        youTubePreviewReady = setupState.previewReady,
+                                        youTubeLiveRequested = setupState.liveRequested,
+                                        youTubeBusy = setupState.busy,
+                                        onYouTubeRecord = {
+                                            if (connected && setupState.previewReady && !setupState.busy) {
+                                                confirmGoLive = true
                                             }
                                         }
+                                    )
+                                    if (currentScreen == "preview" && setupState.activeBroadcast != null &&
+                                        !previewStatusDismissed && !confirmLocalStop && !confirmFinishDisconnected &&
+                                        ((!setupState.liveRequested && !setupState.previewReady) ||
+                                            setupState.busy || setupState.error != null ||
+                                            (setupState.liveRequested && !connected))) {
+                                        YouTubePreviewStatusDialog(
+                                            connected = connected, busy = setupState.busy,
+                                            liveRequested = setupState.liveRequested, error = setupState.error,
+                                            onClose = { previewStatusDismissed = true },
+                                            onRetry = { setup.startYouTubePreview() },
+                                            onStopLocally = { confirmLocalStop = true },
+                                            onEndBroadcast = { confirmFinishDisconnected = true })
                                     }
                                     if (confirmGoLive) {
                                         StudioConfirmationDialog(
@@ -280,7 +267,9 @@ class MainActivity : ComponentActivity() {
                                             text = { Text("This stops video and recording on this device. It does not end the YouTube broadcast. Check and end it in YouTube Studio.") },
                                             confirmButton = { Button(onClick = {
                                                 confirmLocalStop = false
+                                                setup.cancelYouTubePreview()
                                                 viewModel.stopStreamingAndRecording()
+                                                if (!setup.state.value.liveRequested) setup.forgetActiveBroadcast()
                                             }) { Text("Stop locally") } },
                                             dismissButton = { TextButton(onClick = { confirmLocalStop = false }) { Text("Cancel") } }
                                         )
@@ -347,70 +336,43 @@ class MainActivity : ComponentActivity() {
                                                 if (!setupState.busy) { setup.clearBroadcast(); currentScreen = "preview" }
                                             },
                                             busy = setupState.busy,
-                                            heading = {
-                                                OutlinedButton(enabled = !setupState.busy,
-                                                    onClick = { setup.clearBroadcast(); currentScreen = "youtubeForStream" }) {
-                                                    Text("YouTube Settings")
-                                                }
-                                            }
+                                            title = "YouTube Stream Confirmation",
+                                            onBack = { setup.clearBroadcast(); currentScreen = "streamThumbnail" }
                                         ) {
-                                                val hockey: HockeyDiscoveryViewModel =
-                                                    androidx.lifecycle.viewmodel.compose.viewModel()
-                                                val hockeyState by hockey.state.collectAsState()
-                                                YouTubeBroadcastScreen(setup, refreshYouTube,
-                                                    onSettings = { setup.clearBroadcast(); currentScreen = "youtubeForStream" },
-                                                    onBack = { setup.clearBroadcast(); currentScreen = "preview" },
-                                                    onStart = { destination ->
-                                                        currentScreen = "preview"
-                                                        if (!viewModel.startYouTubeStream(destination)) return@YouTubeBroadcastScreen
-                                                        thumbnail = null
-                                                    },
-                                                    thumbnail = thumbnail,
-                                                    gameDetails = hockeyState.broadcastDetails(),
-                                                    showHeader = false)
+                                            val hockey: HockeyDiscoveryViewModel =
+                                                androidx.lifecycle.viewmodel.compose.viewModel()
+                                            val hockeyState by hockey.state.collectAsState()
+                                            YouTubeBroadcastScreen(setup, refreshYouTube,
+                                                onSettings = { setup.clearBroadcast(); currentScreen = "youtubeForStream" },
+                                                onBack = { setup.clearBroadcast(); currentScreen = "streamThumbnail" },
+                                                onStart = { destination ->
+                                                    currentScreen = "preview"
+                                                    if (!viewModel.startYouTubeStream(destination)) return@YouTubeBroadcastScreen
+                                                    thumbnail = null
+                                                },
+                                                thumbnail = thumbnail,
+                                                gameDetails = hockeyState.broadcastDetails(),
+                                                showHeader = false,
+                                                onChangeAccount = authorizeYouTube)
                                         }
                                     }
                                     if (currentScreen == "streamThumbnail") {
                                         LaunchedEffect(currentScreen) {
-                                            kotlinx.coroutines.delay(600)
-                                            thumbnailCaptureRequest++
+                                            if (thumbnail == null) {
+                                                thumbnailError = null
+                                                thumbnailCaptureRequest++
+                                            }
                                         }
-                                        StudioConfirmationDialog(
-                                            onDismissRequest = { currentScreen = "preview" },
-                                            title = { Text("YouTube thumbnail") },
-                                            text = {
-                                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                    when {
-                                                        thumbnail != null -> {
-                                                            val preview = remember(thumbnail) {
-                                                                BitmapFactory.decodeByteArray(thumbnail!!.first, 0, thumbnail!!.first.size)
-                                                                    .asImageBitmap()
-                                                            }
-                                                            Image(preview, "Start overlay thumbnail",
-                                                                modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
-                                                                contentScale = ContentScale.Crop)
-                                                        }
-                                                        thumbnailError != null -> Text(
-                                                            "Could not capture thumbnail: $thumbnailError",
-                                                            color = MaterialTheme.colorScheme.error)
-                                                        else -> LinearProgressIndicator(Modifier.fillMaxWidth())
-                                                    }
-                                                    TextButton(onClick = {
-                                                        thumbnail = null
-                                                        thumbnailError = null
-                                                        thumbnailCaptureRequest++
-                                                    }) { Text("Capture again") }
-                                                }
+                                        YouTubeThumbnailDialog(thumbnail = thumbnail?.first,
+                                            error = thumbnailError, capturing = thumbnailCaptureRequest != 0,
+                                            onBack = { thumbnailCaptureRequest = 0; currentScreen = "selectStreamGame" },
+                                            onClose = { thumbnailCaptureRequest = 0; currentScreen = "preview" },
+                                            onCapture = {
+                                                thumbnail = null
+                                                thumbnailError = null
+                                                thumbnailCaptureRequest++
                                             },
-                                            confirmButton = {
-                                                Button(enabled = thumbnail != null,
-                                                    onClick = { currentScreen = "youtubeBroadcast" }) {
-                                                    Text("Use thumbnail")
-                                                }
-                                            },
-                                            dismissButton = {
-                                                TextButton(onClick = { currentScreen = "preview" }) { Text("Close") }
-                                            })
+                                            onUse = { currentScreen = "youtubeBroadcast" })
                                     }
                                     if (currentScreen == "youtubeRecovery") {
                                         LaunchedEffect(Unit) { refreshYouTubeRecovery() }

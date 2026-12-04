@@ -303,6 +303,50 @@ class SetupDeviceTest {
         assertTrue(model.state.value.error.orEmpty().contains("YouTube Settings"))
     }
 
+    @Test fun confirmationChannelButtonRequiresExplicitSelectionAndReloadsSchedule() = runBlocking {
+        var scans = 0
+        var accountPicker = 0
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val body = when (chain.request().url.pathSegments.last()) {
+                "channels" -> """{"items":[{"id":"first","snippet":{"title":"First Channel"}},
+                    {"id":"second","snippet":{"title":"Second Channel"}}]}"""
+                "liveBroadcasts" -> { scans++; """{"items":[]}""" }
+                else -> error("Channel selection must not create or start broadcasts")
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.runOnUiThread { model.selectChannel(model.state.value.channels.first()) }
+        withTimeout(5_000) { model.state.first { it.progress.channelId == "first" && !it.busy } }
+        compose.setContent {
+            MaterialTheme {
+                com.example.dutch_ice_hockey_streamer.ui.StudioDialog(
+                    onDismissRequest = {}, title = "YouTube Stream Confirmation", onBack = {}) {
+                    YouTubeBroadcastScreen(model, {}, {}, {}, {}, showHeader = false,
+                        onChangeAccount = { accountPicker++ })
+                }
+            }
+        }
+        compose.onNodeWithText("YouTube Stream Confirmation").assertExists()
+        compose.onNodeWithText("Scheduled Broadcasts").assertExists()
+        compose.onNodeWithText("New Broadcast:").performScrollTo().assertExists()
+        compose.onNodeWithText("Channel: First Channel").performScrollTo().performClick()
+        assertEquals("first", model.state.value.progress.channelId)
+        compose.onNodeWithText("Change Google Account / Channel").performClick()
+        assertEquals(1, accountPicker)
+        compose.onNodeWithText("Use Second Channel").performClick()
+        withTimeout(5_000) { model.state.first { it.progress.channelId == "second" && !it.busy } }
+        assertEquals(1, scans)
+        compose.onNodeWithText("Channel: Second Channel").performScrollTo().assertExists()
+        val image = checkNotNull(instrumentation.uiAutomation.takeScreenshot())
+        File(instrumentation.targetContext.cacheDir, "youtube-stream-confirmation.png").outputStream().use {
+            assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+    }
+
     @Test fun creationPreparesWithoutGoingLiveAndFailedBindingDoesNotCreateTwice() = runBlocking {
         val requests = mutableListOf<Request>()
         var bindingAttempts = 0

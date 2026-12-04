@@ -9,6 +9,7 @@ fun HockeyDiscoveryState.overlayPayload(includeBrandLogo: Boolean = false): JSON
     val graphic = graphic ?: return JSONObject()
     val elapsed = game.elapsedMillis
     val payload = JSONObject()
+        .put("gameId", prepared.game.id)
         .put("graphic", graphic.name)
         .put("homeName", prepared.game.homeName)
         .put("awayName", prepared.game.awayName)
