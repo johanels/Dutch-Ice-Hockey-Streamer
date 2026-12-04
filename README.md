@@ -54,7 +54,7 @@ scheduled local time/timezone, venue, and broadcaster. Review before creating.
 Lineups, credentials, internal IDs and raw HockeyData responses are excluded.
 Existing YouTube broadcasts are not renamed and their audience is not changed. Preparing a ready broadcast may enable its private monitor; other production settings are preserved.
 
-All app-owned dialogs share the game picker's large rounded panel, header close
+Setup/operator dialogs share the game picker's large rounded panel, header close
 control, scrollable content, and consistent action layout. Broadcast creation
 shows persistent progress messages for creation, preview preparation, stream
 setup, thumbnail upload, and connection setup. Editing and dismissal are disabled
