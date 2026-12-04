@@ -503,6 +503,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         val now = SystemClock.elapsedRealtime()
         val corrected = current.correctPeriodClock(period, (minutes * 60L + seconds) * 1_000L, now)
         logGame("Clock corrected from P${current.period} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
+        logGameEvent("Clock corrected from P${current.period} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
         _state.update { it.copy(activeGame = corrected) }
         persist()
     }
@@ -577,6 +578,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         val current = state.activeGame ?: return
         val updated = transform(current)
         logGame(action, updated)
+        logGameEvent(action, updated)
         _state.update { it.copy(activeGame = updated) }
         persist()
     }
@@ -619,9 +621,14 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 if (current != game) {
                     if (game.runningSinceMillis != null && current.runningSinceMillis == null) {
                         logGame("Period clock reached zero", current)
+                        logGameEvent("Period clock reached zero", current)
                     }
                     game.penalties.filter { it.isActive(game.elapsedMillis) && !it.isActive(current.elapsedMillis) }
-                        .forEach { logGame("Penalty expired id=${it.id} side=${it.side} playerId=${it.playerId}", current) }
+                        .forEach {
+                            val event = "Penalty expired id=${it.id} side=${it.side} playerId=${it.playerId}"
+                            logGame(event, current)
+                            logGameEvent(event, current)
+                        }
                     _state.update { it.copy(activeGame = current) }
                     persist()
                 }
@@ -649,7 +656,10 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 AppLog.i("Hockey", "Events refreshed cached=${result.cached} reportChanged=${result.value.toString() != prepared.report.toString()}")
                 if (!result.cached) {
                     hockeyLogEventChanges(prepared, prepared.copy(report = result.value))
-                        .forEach { AppLog.i("Hockey", it) }
+                        .forEach {
+                            AppLog.i("Hockey", it)
+                            if (it.startsWith("Backend event first observed")) AppLog.gameEvent(it)
+                        }
                 }
                 persist(saveSession = true)
             } catch (e: CancellationException) {
@@ -746,8 +756,15 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         "id=${prepared.game.id}; ${prepared.game.homeName} vs ${prepared.game.awayName}"
 
     private fun logGame(action: String, game: HockeyGame) {
-        AppLog.i("Hockey", "$action; game=${game.gameId} period=${game.period} " +
-            "clock=${formatGameClock(game.remainingMillis)} running=${game.runningSinceMillis != null} " +
-            "score=${game.homeScore}-${game.awayScore}")
+        AppLog.i("Hockey", gameLogMessage(action, game))
     }
+
+    private fun logGameEvent(action: String, game: HockeyGame) {
+        AppLog.gameEvent(gameLogMessage(action, game))
+    }
+
+    private fun gameLogMessage(action: String, game: HockeyGame) =
+        "$action; game=${game.gameId} period=${game.period} " +
+            "clock=${formatGameClock(game.remainingMillis)} running=${game.runningSinceMillis != null} " +
+            "score=${game.homeScore}-${game.awayScore}"
 }

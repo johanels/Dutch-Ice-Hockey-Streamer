@@ -111,6 +111,7 @@ object AppLog {
     fun i(tag: String, message: String, error: Throwable? = null): Int = record("INFO", tag, message, error)
     fun w(tag: String, message: String, error: Throwable? = null): Int = record("WARN", tag, message, error)
     fun e(tag: String, message: String, error: Throwable? = null): Int = record("ERROR", tag, message, error)
+    fun gameEvent(message: String): Int = record("INFO", "GameEvent", message, null)
 
     private fun record(level: String, tag: String, message: String, error: Throwable?): Int {
         if (!initialized) return 0

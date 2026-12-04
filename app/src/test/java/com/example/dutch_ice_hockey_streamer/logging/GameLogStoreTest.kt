@@ -29,9 +29,10 @@ class GameLogStoreTest {
         val logs = store(temporary.newFolder())
         logs.beginGame("session", "Home vs Away", 1)
         logs.write("INFO", "Hockey", "Production preview active=true", 2, 1_000)
-        logs.write("INFO", "Hockey", "Goal scored; score=1-0", 3, 65_000)
-        logs.write("DEBUG", "Hockey", "Frame diagnostic", 4, 66_000)
-        logs.write("INFO", "Hockey", "Penalty added", 5, 123_000)
+        logs.write("INFO", "GameEvent", "Goal scored; score=1-0", 3, 65_000)
+        logs.write("DEBUG", "GameEvent", "Frame diagnostic", 4, 66_000)
+        logs.write("INFO", "Hockey", "Camera switched; device status changed", 5, 122_000)
+        logs.write("INFO", "GameEvent", "Penalty added", 6, 123_000)
         logs.write("INFO", "Setup", "Not a hockey event", 6, 124_000)
         assertEquals(listOf(
             "00:01:05 Goal scored; score=1-0",

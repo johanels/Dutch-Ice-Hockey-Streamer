@@ -285,6 +285,9 @@ normalized graphics parser and are explicitly observation-time records. Omit
 credentials, URLs, raw backend responses and graphic content. Redact URL/secret
 fields in diagnostics and exception stacks. Crash flushing is best effort and
 cannot guarantee pending writes survive an OS kill or power loss.
+Only entries written with `AppLog.gameEvent` may be extracted for a YouTube
+description. Camera, stream, device, navigation and diagnostic records remain
+normal log entries even when they occur during a connected stream.
 
 ### Microphone-driven ice hockey clock
 

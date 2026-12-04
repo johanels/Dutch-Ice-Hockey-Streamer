@@ -99,9 +99,10 @@ For manual RTMP this starts at each successful connection. For a managed YouTube
 broadcast it starts when YouTube accepts the live-transition request, which is
 an approximation rather than the actual video start. It continues during an
 in-process reconnect but restarts after the app is reopened and a live broadcast
-is resumed. Meaningful Hockey events are used for the YouTube description, while
-the complete log remains available for review. Account for delays and restarts
-before using the entries as chapter timestamps.
+is resumed. Only entries explicitly classified as game events are used for the
+YouTube description; device actions, streaming status, diagnostics, and other
+operator activity remain in the complete log for review. Account for delays
+and restarts before using the entries as chapter timestamps.
 The phone's wall clock must be correct; logging does not synchronize it.
 
 Logs are stored privately on the device, excluded from backup, and are not uploaded

@@ -96,15 +96,11 @@ internal class GameLogStore(
 
     fun streamEvents(): List<String> {
         val file = active ?: return emptyList()
-        val pattern = Regex("""stream=(\d{2}:\d{2}:\d{2})\] INFO (Hockey): (.*)""")
+        val pattern = Regex("""stream=(\d{2}:\d{2}:\d{2})\] INFO GameEvent: (.*)""")
         return file.useLines { lines ->
             lines.mapNotNull { line ->
                 val match = pattern.find(line) ?: return@mapNotNull null
-                val timing = match.groupValues[1]
-                val message = match.groupValues[3]
-                if (message.startsWith("Prepared backend event") ||
-                    message.startsWith("Production preview active=") ||
-                    message.startsWith("Events refreshed")) null else "$timing $message"
+                "${match.groupValues[1]} ${match.groupValues[2]}"
             }.distinct().toList()
         }
     }
