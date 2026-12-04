@@ -266,6 +266,7 @@ class HockeyMediaDeviceTest {
                         for(const graphic of ['TEAMS','LINEUPS']) {
                             window.updateHockey({graphic,homeName:'Home',awayName:'Away',items:[player]});
                             if(document.querySelectorAll('.team-title img').length!==2 ||
+                                document.querySelector('.topline .heading')?.textContent!==graphic ||
                                 document.querySelectorAll('.card .portrait').length!==1 ||
                                 document.querySelector('.card .badge img')?.getAttribute('src')!==img ||
                                 document.querySelector('.card .num')?.textContent!=='#8' ||
@@ -303,6 +304,13 @@ class HockeyMediaDeviceTest {
                             window.updateHockey({graphic,items:[{...player,title:'GOAL'}]});
                             if(document.querySelector('.card .portrait')?.getAttribute('src')!==ghost) return false;
                         }
+                        window.updateHockey({graphic:'EVENTS',items:[
+                            {type:'goal',title:'GOAL'},
+                            {type:'penalty',title:'PENALTY'}
+                        ]});
+                        const goalHeight=document.querySelector('.event.goal')?.getBoundingClientRect().height;
+                        const penaltyHeight=document.querySelector('.event.penalty')?.getBoundingClientRect().height;
+                        if(!goalHeight || !penaltyHeight || Math.abs(goalHeight-penaltyHeight)>1) return false;
                         window.updateHockey({graphic:'EVENTS',items:[{type:'period_start',title:'PERIOD START'}]});
                         return !document.querySelector('.event .card');
                     })()
@@ -522,7 +530,7 @@ class HockeyMediaDeviceTest {
                                fr.left!==panel.left || fr.right!==panel.right) return version+': scoreboard layout';
                             if(slots.length!==2 || scores.length!==2) return version+': missing rows';
                             for(let i=0;i<2;i++) {
-                                const side=i===0?'AWAY':'HOME';
+                                const side=i===0?'HOME':'AWAY';
                                 if(slots[i].dataset.side!==side) return version+': wrong side';
                                 if(!!slots[i].querySelector('img')!==!!images[side])
                                     return version+': wrong logo '+side;
@@ -532,7 +540,7 @@ class HockeyMediaDeviceTest {
                                 if(Math.abs((a.top+a.bottom)-(b.top+b.bottom))>2)
                                     return version+': misaligned '+side;
                             }
-                            if(scores[0].textContent!=='1' || scores[1].textContent!=='2')
+                            if(scores[0].textContent!=='2' || scores[1].textContent!=='1')
                                 return version+': wrong score';
                         }
                         window.updateHockey({graphic:'SCOREBOARD',broadcasterLogoDataUrl:'',scoreboardText:''});
@@ -577,19 +585,20 @@ class HockeyMediaDeviceTest {
                     (function() {
                         for(const count of [1,8,12,24]) {
                             const penalties=Array.from({length:count},(_,i)=>({
-                                side:i%2?'AWAY':'HOME',minutes:1,seconds:i,remaining:true
+                                side:i%2?'AWAY':'HOME',jerseyNumber:String(i+1),minutes:1,seconds:i,remaining:true
                             }));
                             window.updateHockey({graphic:'SCOREBOARD',homeName:'Home',awayName:'Away',penalties});
                             const root=document.querySelector('#root').getBoundingClientRect();
                             const footer=document.querySelector('#scoreFooter').getBoundingClientRect();
                             const items=[...document.querySelectorAll('.penalties .penalty')];
-                            if(items.length!==count) return count+': incorrect count';
+                            const expectedCount=Math.min(2,Math.ceil(count/2))+Math.min(2,Math.floor(count/2));
+                            if(items.length!==expectedCount) return count+': incorrect count';
                             for(let i=0;i<items.length;i++) {
                                 const rect=items[i].getBoundingClientRect();
-                                if(rect.left<root.left || rect.right>root.right || rect.top<footer.bottom ||
+                                if(rect.left<footer.right || rect.right>root.right || rect.top<root.top ||
                                    rect.bottom>root.bottom) return count+': clipped or overlapping '+i;
-                                const expected=penalties[i].side+' 1:'+String(i).padStart(2,'0');
-                                if(items[i].textContent!==expected) return count+': wrong text '+i;
+                                if(!/^#\d+\s+1:\d{2}$/.test(items[i].textContent))
+                                    return count+': wrong text '+i;
                             }
                         }
                         return 'ok';

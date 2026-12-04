@@ -17,7 +17,6 @@ import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 fun BrandingFields(model: HockeyDiscoveryViewModel, onSaved: () -> Unit = {}) {
     val state by model.state.collectAsState()
     var name by rememberSaveable { mutableStateOf(state.branding.broadcasterName) }
-    var start by rememberSaveable { mutableStateOf(state.branding.startMessage) }
     var standby by rememberSaveable { mutableStateOf(state.branding.standbyMessage) }
     var end by rememberSaveable { mutableStateOf(state.branding.endMessage) }
     var scoreboard by rememberSaveable { mutableStateOf(state.branding.scoreboardText) }
@@ -27,8 +26,11 @@ fun BrandingFields(model: HockeyDiscoveryViewModel, onSaved: () -> Unit = {}) {
     Text("Broadcaster branding and messages", style = MaterialTheme.typography.titleMedium)
     OutlinedTextField(name, { name = it.take(60) }, label = { Text("Broadcaster name") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(start, { start = it.take(160) }, label = { Text("Start message (blank uses team names)") },
-        singleLine = true, modifier = Modifier.fillMaxWidth())
+    Text(
+        "The opening graphic always shows the home and away team names.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     OutlinedTextField(standby, { standby = it.take(160) }, label = { Text("Standby message") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(end, { end = it.take(160) }, label = { Text("End message") },
@@ -46,7 +48,7 @@ fun BrandingFields(model: HockeyDiscoveryViewModel, onSaved: () -> Unit = {}) {
     }
     if (state.brandingLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
     OutlinedButton(enabled = !state.loading && !state.brandingLoading, onClick = {
-        model.saveBranding(HockeyBranding(name.trim(), start.trim(), standby.trim(), end.trim(),
+        model.saveBranding(HockeyBranding(name.trim(), "", standby.trim(), end.trim(),
             state.branding.broadcasterLogoDataUrl, scoreboard.trim()), onSaved)
     }) { Text("Save branding and messages") }
 }

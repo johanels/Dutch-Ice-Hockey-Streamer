@@ -157,6 +157,59 @@ class HockeyDiscoveryTest {
         }
     }
 
+    @Test fun publishedLineupPlayerOutsideTeamRosterGetsPortrait() = runBlocking {
+        val cache = Cache()
+        val endpoints = mutableListOf<String>()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val endpoint = chain.request().url.pathSegments.last()
+            endpoints += endpoint
+            val body = when (endpoint) {
+                "GetGameReport" -> """{"statusId":1,"data":{"gameData":{"id":"g","gameStatus":2},
+                    "homeFieldPlayers":[
+                        {"id":"known"},
+                        {"id":"guest"}
+                    ]}}"""
+                "GetPlayerDetails" -> {
+                    assertEquals("guest", chain.request().url.queryParameter("playerId"))
+                    """{"statusId":1,"data":{"playerData":{"id":"guest",
+                        "images":{"playerSmallPortrait":"guest-portrait"}}}}"""
+                }
+                else -> error("Unexpected endpoint")
+            }
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(body.toResponseBody()).build()
+        }.build()
+        val media = HockeyMedia(cache) { url ->
+            assertEquals("guest-portrait", url)
+            "data:image/png;base64,AA=="
+        }
+        val discovery = HockeyDiscovery(cache, HockeyDataClient(http), media)
+        val prepared = HockeyPreparedGame(
+            HockeyScheduleGame("g", "d", "h", "a", "Home", "Away",
+                null, null, null, null, false, false),
+            org.json.JSONObject("""{"data":{"gameData":{"id":"g","gameStatus":0}}}"""),
+            org.json.JSONObject("""{"data":{"teamRoster":[{"id":"known"}]}}"""),
+            org.json.JSONObject("""{"data":{"teamRoster":[]}}"""),
+            mapOf("HOME" to "existing-logo")
+        )
+
+        val result = discovery.refreshGame(
+            HockeyCredentials("key", "example.test"), prepared
+        )
+
+        assertEquals(listOf("GetGameReport", "GetPlayerDetails"), endpoints)
+        assertEquals("existing-logo", result.value.media["HOME"])
+        assertEquals("data:image/png;base64,AA==", result.value.media["PLAYER:guest"])
+        discovery.refreshGame(
+            HockeyCredentials("key", "example.test"),
+            prepared.copy(report = result.value.report, media = result.value.media)
+        )
+        assertEquals(
+            listOf("GetGameReport", "GetPlayerDetails", "GetGameReport"),
+            endpoints
+        )
+    }
+
     @Test fun invalidCacheCanBeRepairedOnlineAndFailsExplicitlyOffline() = runBlocking {
         val cache = Cache()
         var online = true

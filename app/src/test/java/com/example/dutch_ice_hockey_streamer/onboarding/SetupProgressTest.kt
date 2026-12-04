@@ -8,14 +8,21 @@ class SetupProgressTest {
     @Test fun progressRoundTripsWithoutCredentials() {
         val progress = SetupProgress(2, false, "channel", "Test channel", true)
         assertEquals(progress, SetupProgress.fromJson(progress.toJson()))
-        assertEquals(setOf("version", "step", "completed", "channelId", "channelName", "useYouTube", "madeForKids", "recovery"),
+        assertEquals(setOf("version", "step", "completed", "channelId", "channelName", "useYouTube", "madeForKids",
+            "recovery", "authorizationMode"),
             progress.toJson().keys().asSequence().toSet())
     }
 
     @Test fun legacyProgressDefaultsAudienceToNotMadeForKids() {
         val old = JSONObject("""{"version":1,"step":0,"completed":false,"channelId":"","channelName":"","useYouTube":false}""")
         assertFalse(SetupProgress.fromJson(old).madeForKids)
+        assertEquals(SetupAuthorizationMode.NATIVE, SetupProgress.fromJson(old).authorizationMode)
         assertTrue(SetupProgress.fromJson(SetupProgress(madeForKids = true).toJson()).madeForKids)
+    }
+
+    @Test fun browserAuthorizationModeRoundTrips() {
+        val progress = SetupProgress(authorizationMode = SetupAuthorizationMode.BROWSER)
+        assertEquals(SetupAuthorizationMode.BROWSER, SetupProgress.fromJson(progress.toJson()).authorizationMode)
     }
 
     @Test fun recoveryIdentifiersRoundTripWithoutCredentials() {

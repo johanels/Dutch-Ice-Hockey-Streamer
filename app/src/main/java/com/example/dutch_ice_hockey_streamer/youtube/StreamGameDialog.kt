@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -28,6 +29,7 @@ import com.example.dutch_ice_hockey_streamer.hockey.HockeyScheduleGame
 import com.example.dutch_ice_hockey_streamer.logging.AppLog
 import com.example.dutch_ice_hockey_streamer.submenus.gameScheduleDescription
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -40,27 +42,51 @@ fun StreamGameDialog(
     onSettings: () -> Unit,
     onCancel: () -> Unit
 ) {
-    val division = state.preference?.division
-    val games = state.games.takeIf { state.division?.id == division?.id && state.level == 3 }.orEmpty()
+    val registered = state.registeredPreferences
+    val divisionIds = registered.map { it.division.id }.toSet()
+    val games = state.games.filter { it.divisionId in divisionIds }
+        .takeIf { state.level == 3 }.orEmpty()
+    val gridState = rememberLazyGridState()
+    val scope = rememberCoroutineScope()
+    val nowUtcMillis = System.currentTimeMillis()
+    val firstPastGameIndex = games.indexOfFirst {
+        !it.dateToBeDetermined && !it.timeToBeDetermined &&
+            it.startUtcMillis?.let { start -> start < nowUtcMillis } == true
+    }
     StudioDialog(onDismissRequest = onCancel, busy = selecting,
         heading = {
-            OutlinedButton(onClick = onSettings, enabled = !selecting) { Text("HockeyData settings") }
+            OutlinedButton(
+                onClick = {
+                    scope.launch { gridState.animateScrollToItem(firstPastGameIndex) }
+                },
+                enabled = firstPastGameIndex >= 0 && !state.loading && !selecting
+            ) { Text("Jump to past") }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                division?.let { Text(it.name, style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                OutlinedButton(onClick = onSettings, enabled = !selecting) {
+                    Text(
+                        if (registered.isEmpty()) "HockeyData settings"
+                        else "${registered.size} registered " +
+                            if (registered.size == 1) "division" else "divisions",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
         }
     ) {
         if (state.loading || selecting) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.status?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (division == null || !state.credentialsReady) {
-            Text("Set up HockeyData and a preferred division first.")
+        if (registered.isEmpty() || !state.credentialsReady) {
+            Text("Set up HockeyData and register a division first.")
         } else {
             if (!state.loading && games.isEmpty()) {
                 Text("No games available.")
                 OutlinedButton(onClick = onRetry, enabled = !selecting) { Text("Retry") }
             }
             LazyVerticalGrid(columns = GridCells.Fixed(2),
+                state = gridState,
+                modifier = Modifier.fillMaxWidth().weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(games, key = { it.id }) { game ->

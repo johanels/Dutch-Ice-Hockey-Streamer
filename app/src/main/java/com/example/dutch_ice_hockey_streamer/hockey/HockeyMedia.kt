@@ -107,6 +107,64 @@ class HockeyMedia(private val cache: HockeyDiscoveryCache, private val downloade
             warning = warning)
     }
 
+    suspend fun preparePlayerPortraits(
+        credentials: HockeyCredentials,
+        game: HockeyScheduleGame,
+        current: Map<String, String>,
+        portraits: Map<String, String>,
+        refresh: Boolean = false
+    ): HockeyDiscoveryResult<Map<String, String>> = withContext(Dispatchers.IO) {
+        val references = portraits.filterValues { it.isNotBlank() && it != "null" }
+        if (references.isEmpty()) return@withContext HockeyDiscoveryResult(current, cached = true)
+        val key = cacheKey(credentials, game)
+        val stored = try {
+            cache.read(key)?.let(::JSONObject) ?: JSONObject()
+        } catch (_: IOException) {
+            return@withContext HockeyDiscoveryResult(current, cached = false,
+                warning = "Could not read the player image cache; placeholders will be shown.")
+        } catch (_: JSONException) {
+            return@withContext HockeyDiscoveryResult(current, cached = false,
+                warning = "The player image cache is invalid; placeholders will be shown.")
+        }
+        val semaphore = Semaphore(4)
+        val resolved = coroutineScope {
+            references.values.distinct().map { url ->
+                async {
+                    semaphore.withPermit {
+                        val imageKey = hash(url)
+                        val old = stored.optString(imageKey).takeIf(::isValidDataUrl)
+                        if (old != null && !refresh) return@withPermit Triple(imageKey, old, false)
+                        try {
+                            val image = downloader.download(url)
+                            if (!isValidDataUrl(image)) throw IOException("Invalid downloaded image")
+                            Triple(imageKey, image, false)
+                        } catch (_: IOException) {
+                            Triple(imageKey, old, true)
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+        resolved.forEach { (imageKey, image) -> if (image != null) stored.put(imageKey, image) }
+        try {
+            cache.write(key, stored.toString())
+        } catch (_: IOException) {
+            return@withContext HockeyDiscoveryResult(current, cached = false,
+                warning = "Could not save player images for offline use; placeholders will be shown.")
+        }
+        val byUrl = resolved.associate { (imageKey, image) -> imageKey to image }
+        val loaded = references.mapNotNull { (slot, url) ->
+            byUrl[hash(url)]?.let { slot to it }
+        }.toMap()
+        val missing = references.size - loaded.size
+        val stale = resolved.count { (_, image, failed) -> failed && image != null }
+        val warning = listOfNotNull(
+            if (missing > 0) "$missing lineup player image(s) unavailable; placeholders will be shown." else null,
+            if (stale > 0) "$stale lineup player image(s) could not be refreshed; cached images will be used." else null
+        ).joinToString(" ").ifBlank { null }
+        HockeyDiscoveryResult(current + loaded, cached = false, warning = warning)
+    }
+
     private fun isValidDataUrl(value: String): Boolean =
         value.startsWith("data:image/png;base64,") && value.length <= MAX_DATA_URL_CHARS
 

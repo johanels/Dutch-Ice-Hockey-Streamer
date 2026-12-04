@@ -84,7 +84,8 @@ fun StudioConfirmationDialog(
     title: @Composable () -> Unit,
     text: @Composable () -> Unit,
     confirmButton: @Composable () -> Unit,
-    dismissButton: (@Composable () -> Unit)? = null
+    dismissButton: (@Composable () -> Unit)? = null,
+    showActions: Boolean = true
 ) {
     StudioDialog(
         onDismissRequest = onDismissRequest,
@@ -93,14 +94,16 @@ fun StudioConfirmationDialog(
                 Box(Modifier.semantics { heading() }) { title() }
             }
         },
-        actions = {
-            FlowRow(Modifier.fillMaxWidth(),
-                horizontalArrangement = if (dismissButton == null) Arrangement.End else Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                dismissButton?.invoke()
-                confirmButton()
+        actions = if (showActions) {
+            {
+                FlowRow(Modifier.fillMaxWidth(),
+                    horizontalArrangement = if (dismissButton == null) Arrangement.End else Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    dismissButton?.invoke()
+                    confirmButton()
+                }
             }
-        }
+        } else null
     ) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {

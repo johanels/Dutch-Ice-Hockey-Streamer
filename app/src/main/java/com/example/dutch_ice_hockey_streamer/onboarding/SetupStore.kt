@@ -16,6 +16,15 @@ data class BroadcastRecovery(val channelId: String, val broadcastId: String, val
     }
 }
 
+enum class SetupAuthorizationMode(val serialized: String) {
+    NATIVE("native"),
+    BROWSER("browser");
+
+    companion object {
+        fun fromSerialized(value: String) = entries.firstOrNull { it.serialized == value } ?: NATIVE
+    }
+}
+
 data class SetupProgress(
     val step: Int = 0,
     val completed: Boolean = false,
@@ -23,7 +32,8 @@ data class SetupProgress(
     val channelName: String = "",
     val useYouTube: Boolean = false,
     val madeForKids: Boolean = false,
-    val recovery: BroadcastRecovery? = null
+    val recovery: BroadcastRecovery? = null,
+    val authorizationMode: SetupAuthorizationMode = SetupAuthorizationMode.NATIVE
 ) {
     init {
         require(step in 0..3)
@@ -35,6 +45,7 @@ data class SetupProgress(
         .put("channelId", channelId).put("channelName", channelName).put("useYouTube", useYouTube)
         .put("madeForKids", madeForKids)
         .put("recovery", recovery?.toJson() ?: JSONObject.NULL)
+        .put("authorizationMode", authorizationMode.serialized)
 
     companion object {
         fun fromJson(json: JSONObject): SetupProgress {
@@ -42,7 +53,8 @@ data class SetupProgress(
             return SetupProgress(json.getInt("step"), json.getBoolean("completed"),
                 json.getString("channelId"), json.getString("channelName"), json.getBoolean("useYouTube"),
                 if (json.has("madeForKids")) json.getBoolean("madeForKids") else false,
-                json.optJSONObject("recovery")?.let(BroadcastRecovery::fromJson))
+                json.optJSONObject("recovery")?.let(BroadcastRecovery::fromJson),
+                SetupAuthorizationMode.fromSerialized(json.optString("authorizationMode", "native")))
         }
     }
 }

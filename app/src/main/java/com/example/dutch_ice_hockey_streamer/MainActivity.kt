@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(setupState.activeBroadcast?.id, connected, setupState.busy, setupState.error) {
                         previewStatusDismissed = false
                     }
-                    val authorizeYouTube = rememberYouTubeAuthorization(setup)
+                    val authorizeYouTube = rememberBrowserYouTubeAuthorization(setup)
                     val refreshYouTube = rememberSilentYouTubeAuthorization(setup)
                     val refreshYouTubeRecovery = rememberSilentYouTubeAuthorization(setup, loadScheduled = false)
                     LaunchedEffect(connected, setupState.activeBroadcast?.id) {
@@ -168,6 +168,27 @@ class MainActivity : ComponentActivity() {
                             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(8.dp))
                         }
                         when (currentScreen) {
+                            "onboarding" -> Box(Modifier.fillMaxSize()) {
+                                PreviewPermissionGate(
+                                    permissions = capturePermissions,
+                                    onRequest = ::requestCapturePermissions,
+                                    onOpenSettings = {
+                                        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", packageName, null)))
+                                    }
+                                ) {
+                                    MainPreviewScreen(
+                                        viewModel = viewModel,
+                                        onNavigateSettings = { currentScreen = "settings" }
+                                    )
+                                }
+                                SetupScreen(
+                                    model = setup,
+                                    hockey = androidx.lifecycle.viewmodel.compose.viewModel(),
+                                    authorize = authorizeYouTube,
+                                    onDone = { currentScreen = "preview" }
+                                )
+                            }
                             "preview", "youtubeBroadcast", "youtubeRecovery", "selectStreamGame", "streamThumbnail" -> PreviewPermissionGate(
                                 permissions = capturePermissions,
                                 onRequest = ::requestCapturePermissions,
@@ -285,11 +306,11 @@ class MainActivity : ComponentActivity() {
                                         val scope = rememberCoroutineScope()
                                         var requested by remember { mutableStateOf(false) }
                                         var selecting by remember { mutableStateOf(false) }
-                                        LaunchedEffect(hockeyState.loading, hockeyState.preference, hockeyState.credentialsReady) {
+                                        LaunchedEffect(hockeyState.loading, hockeyState.preferences, hockeyState.credentialsReady) {
                                             if (!requested && !hockeyState.loading) {
                                                 requested = true
-                                                if (hockeyState.preference != null && hockeyState.credentialsReady) {
-                                                    hockey.openPreferredSchedule()
+                                                if (hockeyState.registeredPreferences.isNotEmpty() && hockeyState.credentialsReady) {
+                                                    hockey.openRegisteredSchedules()
                                                 }
                                             }
                                         }
@@ -312,7 +333,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             },
-                                            onRetry = hockey::openPreferredSchedule,
+                                            onRetry = hockey::openRegisteredSchedules,
                                             onSettings = { currentScreen = "hockeyForStream" },
                                             onCancel = { currentScreen = "preview" }
                                         )
@@ -413,12 +434,6 @@ class MainActivity : ComponentActivity() {
                                     Button(onClick = setup::retryLoad) { Text("Retry") }
                                 }
                             }
-                            "onboarding" -> SetupScreen(
-                                model = setup,
-                                hockey = androidx.lifecycle.viewmodel.compose.viewModel(),
-                                authorize = authorizeYouTube,
-                                onDone = { currentScreen = "preview" }
-                            )
                             "youtube", "youtubeForStream", "youtubeRecoverySettings" -> Column(Modifier.fillMaxSize()
                                 .safeDrawingPadding().imePadding()
                                 .verticalScroll(androidx.compose.foundation.rememberScrollState())

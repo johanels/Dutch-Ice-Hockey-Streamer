@@ -1,16 +1,24 @@
 package com.example.dutch_ice_hockey_streamer.onboarding
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.example.dutch_ice_hockey_streamer.R
 import com.example.dutch_ice_hockey_streamer.hockey.*
 import com.example.dutch_ice_hockey_streamer.submenus.BrandingFields
+import com.example.dutch_ice_hockey_streamer.submenus.rememberBroadcasterLogo
+import com.example.dutch_ice_hockey_streamer.ui.StudioDialog
 
 @Composable
 fun SetupScreen(
@@ -23,53 +31,156 @@ fun SetupScreen(
     val h by hockey.state.collectAsState()
     val step = state.progress.step
     val busy = state.busy || h.loading || h.brandingLoading
+    val titles = listOf("YouTube", "HockeyData", "Branding", "Review")
     BackHandler {
         if (!busy) {
             if (step > 0) model.navigate(step - 1)
             else model.finish(onDone)
         }
     }
-    Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()
-        .verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Welcome — ${listOf("YouTube", "HockeyData", "Branding", "Review")[step]}",
-            style = MaterialTheme.typography.headlineSmall)
-        Text(if (step < 3) "Step ${step + 1} of 3 - Everything here is optional" else "Setup review")
-        if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (!state.loaded) {
-            Button(enabled = !state.busy, onClick = model::retryLoad) { Text("Retry loading setup") }
-            return@Column
-        }
-        when (step) {
-            0 -> YouTubeAccountFields(model, authorize)
-            1 -> HockeySetupFields(hockey) { model.navigate(2) }
-            2 -> if (!h.loading) BrandingFields(hockey) { model.navigate(3) }
-            3 -> {
-                Text(if (state.progress.channelId.isBlank()) "YouTube: not configured"
-                    else "YouTube: ${state.progress.channelName}" +
-                        if (state.progress.useYouTube) " (selected destination)" else " (manual RTMP selected)")
-                val preference = h.preference
-                Text(if (preference == null) "HockeyData: ${if (h.credentialsReady) "credentials saved; no preferred competition" else "not configured"}"
-                    else "Preferred competition: ${preference.league.name} / ${preference.season.name} / ${preference.division.name}")
-                Text("Broadcaster: ${h.branding.broadcasterName.ifBlank { "not set" }}")
-                Text("Logo: ${if (h.branding.broadcasterLogoDataUrl.isBlank()) "not set" else "configured"}")
-                Text("Start: ${h.branding.startMessage.ifBlank { "team names" }}")
-                Text("Standby: ${h.branding.standbyMessage}")
-                Text("End: ${h.branding.endMessage}")
-                Text("Scoreboard: ${h.branding.scoreboardText.ifBlank { "not set" }}")
-                Text("Video, audio, overlays, music, and recording remain in Settings. Nothing starts broadcasting automatically.")
-                Button(enabled = !busy, onClick = { model.finish(onDone) }) { Text("Finish setup") }
+    StudioDialog(
+        onDismissRequest = { model.finish(onDone) },
+        busy = busy,
+        title = "Welcome — ${titles[step]}",
+        onBack = if (step > 0) ({ model.navigate(step - 1) }) else null,
+        actions = {
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(enabled = !busy, onClick = { model.finish(onDone) }) {
+                    Text("Finish later")
+                }
+                if (step < 3) {
+                    Button(enabled = !busy, onClick = { model.navigate(step + 1) }) {
+                        Text(if (step == 0 && state.progress.channelId.isNotBlank()) "Continue" else "Skip")
+                    }
+                } else {
+                    Button(enabled = !busy, onClick = { model.finish(onDone) }) {
+                        Text("Finish setup")
+                    }
+                }
             }
         }
-        if (step < 3) {
-            Button(enabled = !busy, onClick = { model.navigate(step + 1) }) {
-                Text(if (step == 0 && state.progress.channelId.isNotBlank()) "Continue" else "Skip / keep saved settings")
+    ) {
+        Column(
+            Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SetupCard {
+                Text(
+                    if (step < 3) "Step ${step + 1} of 3 · Everything here is optional" else "Check your setup",
+                    style = MaterialTheme.typography.titleSmall
+                )
+                LinearProgressIndicator(
+                    progress = { if (step < 3) (step + 1) / 3f else 1f },
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.error?.let {
+                SetupCard(MaterialTheme.colorScheme.errorContainer) {
+                    Text(it, color = MaterialTheme.colorScheme.onErrorContainer)
+                }
+            }
+            if (!state.loaded) {
+                SetupCard {
+                    Text("Setup settings could not be loaded.")
+                    Button(enabled = !state.busy, onClick = model::retryLoad) {
+                        Text("Retry loading setup")
+                    }
+                }
+                return@StudioDialog
+            }
+            when (step) {
+                0 -> SetupCard { YouTubeAccountFields(model, authorize) }
+                1 -> SetupCard { HockeySetupFields(hockey) { model.navigate(2) } }
+                2 -> SetupCard { if (!h.loading) BrandingFields(hockey) { model.navigate(3) } }
+                3 -> ReviewSetup(state, h)
+            }
+            h.status?.let { if (step != 0) Text(it, color = MaterialTheme.colorScheme.primary) }
         }
-        if (step > 0) OutlinedButton(enabled = !busy, onClick = { model.navigate(step - 1) }) { Text("Back") }
-        TextButton(enabled = !busy, onClick = { model.finish(onDone) }) { Text("Finish later in Settings") }
-        h.status?.let { if (step != 0) Text(it, color = MaterialTheme.colorScheme.primary) }
+    }
+}
+
+@Composable
+private fun SetupCard(
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainer,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Card(
+        Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    ) {
+        Column(
+            Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun ReviewSetup(state: SetupState, hockey: HockeyDiscoveryState) {
+    SetupCard(MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Image(
+                painterResource(R.drawable.ic_launcher_foreground),
+                contentDescription = "Dutch Ice Hockey Streamer logo",
+                modifier = Modifier.size(88.dp)
+            )
+            Text("Ready to set up your next stream", style = MaterialTheme.typography.titleLarge)
+            Text("Nothing starts broadcasting automatically.")
+        }
+    }
+    SetupCard {
+        Text("YouTube", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (state.progress.channelId.isBlank()) "Not configured"
+            else state.progress.channelName + if (state.progress.useYouTube) {
+                " · selected destination"
+            } else {
+                " · manual RTMP selected"
+            }
+        )
+    }
+    SetupCard {
+        Text("HockeyData", style = MaterialTheme.typography.titleMedium)
+        val preferences = hockey.registeredPreferences
+        Text(
+            if (preferences.isEmpty()) {
+                if (hockey.credentialsReady) "Credentials saved; no registered divisions"
+                else "Not configured"
+            } else {
+                preferences.joinToString("\n") {
+                    "${it.league.name} / ${it.season.name} / ${it.division.name}"
+                }
+            }
+        )
+    }
+    SetupCard {
+        Text("Branding", style = MaterialTheme.typography.titleMedium)
+        val logo = rememberBroadcasterLogo(hockey.branding.broadcasterLogoDataUrl)
+        if (logo != null) {
+            Image(logo, "Broadcaster logo", Modifier.size(80.dp))
+        }
+        Text("Broadcaster: ${hockey.branding.broadcasterName.ifBlank { "not set" }}")
+        Text("Opening graphic: team names")
+        Text("Standby: ${hockey.branding.standbyMessage}")
+        Text("End: ${hockey.branding.endMessage}")
+        Text("Scoreboard: ${hockey.branding.scoreboardText.ifBlank { "not set" }}")
+    }
+    SetupCard {
+        Text(
+            "Video, audio, overlays, music, and recording remain available in Settings.",
+            style = MaterialTheme.typography.bodySmall
+        )
     }
 }
 
@@ -82,47 +193,77 @@ private fun HockeySetupFields(model: HockeyDiscoveryViewModel, onSaved: () -> Un
     LaunchedEffect(credentials) {
         credentials?.let { apiKey = it.apiKey; referer = it.referer }
     }
-    Text("HockeyData access", style = MaterialTheme.typography.titleLarge)
-    Text("Use your authorized API key and reference site. Credentials are encrypted on this device and excluded from backup.")
-    OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API key") },
-        visualTransformation = PasswordVisualTransformation(), singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = referer, onValueChange = { referer = it }, label = { Text("Reference site") },
-        singleLine = true, modifier = Modifier.fillMaxWidth())
-    Button(enabled = !state.loading && apiKey.isNotBlank() && referer.isNotBlank(),
-        onClick = { model.validateCredentials(apiKey, referer) }) { Text("Validate and save credentials") }
-    state.preference?.let { Text("Saved: ${it.league.name} / ${it.season.name} / ${it.division.name}") }
-    if (state.credentialsReady) {
-        OutlinedButton(enabled = !state.loading, onClick = { model.openLeagues(true) }) { Text("Choose preferred competition") }
-    }
-    if (state.loaded) {
-        when (state.level) {
-            0 -> {
-                Text("Choose league")
-                state.leagues.forEach { choice ->
-                    OutlinedButton(enabled = !state.loading, onClick = { model.openSeasons(choice, true) }) { Text(choice.name) }
-                }
-            }
-            1 -> {
-                Text("Choose season for ${state.league?.name}")
-                state.seasons.forEach { choice ->
-                    OutlinedButton(enabled = !state.loading,
-                        onClick = { model.openDivisions(choice, true, countGames = false) }) { Text(choice.name) }
-                }
-            }
-            2 -> {
-                Text("Choose division for ${state.season?.name}")
-                state.divisions.forEach { choice ->
-                    OutlinedButton(enabled = !state.loading,
-                        onClick = { model.savePreferredDivision(choice, onSaved) }) { Text(choice.name) }
-                }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("HockeyData access", style = MaterialTheme.typography.titleMedium)
+            Text("Credentials are encrypted on this device and excluded from backup.")
+            OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API key") },
+                visualTransformation = PasswordVisualTransformation(), singleLine = true,
+                modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = referer, onValueChange = { referer = it }, label = { Text("Reference site") },
+                singleLine = true, modifier = Modifier.fillMaxWidth())
+            Button(enabled = !state.loading && apiKey.isNotBlank() && referer.isNotBlank(),
+                onClick = { model.validateCredentials(apiKey, referer) }) {
+                Text("Validate and save credentials")
             }
         }
-        if (!state.loading && when (state.level) {
-                0 -> state.leagues.isEmpty()
-                1 -> state.seasons.isEmpty()
-                2 -> state.divisions.isEmpty()
-                else -> false
-            }) Text("No results. Try another competition or retry.")
-        if (state.level in 1..2) OutlinedButton(enabled = !state.loading, onClick = model::back) { Text("Back in competition list") }
+    }
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Streaming divisions", style = MaterialTheme.typography.titleMedium)
+            state.registeredPreferences.forEach {
+                Text("Registered: ${it.league.name} / ${it.season.name} / ${it.division.name}")
+            }
+            if (state.credentialsReady) {
+                OutlinedButton(enabled = !state.loading, onClick = { model.openLeagues(true) }) {
+                    Text("Choose division")
+                }
+            }
+            if (state.loaded) {
+                when (state.level) {
+                    0 -> {
+                        Text("Choose league")
+                        state.leagues.forEach { choice ->
+                            OutlinedButton(enabled = !state.loading, onClick = {
+                                model.openSeasons(choice, true)
+                            }) { Text(choice.name) }
+                        }
+                    }
+                    1 -> {
+                        Text("Choose season for ${state.league?.name}")
+                        state.seasons.forEach { choice ->
+                            OutlinedButton(enabled = !state.loading,
+                                onClick = { model.openDivisions(choice, true, countGames = false) }) {
+                                Text(choice.name)
+                            }
+                        }
+                    }
+                    2 -> {
+                        Text("Choose division for ${state.season?.name}")
+                        state.divisions.forEach { choice ->
+                            OutlinedButton(enabled = !state.loading,
+                                onClick = { model.registerDivision(choice, onSaved) }) {
+                                Text(choice.name)
+                            }
+                        }
+                    }
+                }
+                if (!state.loading && when (state.level) {
+                        0 -> state.leagues.isEmpty()
+                        1 -> state.seasons.isEmpty()
+                        2 -> state.divisions.isEmpty()
+                        else -> false
+                    }) Text("No results. Try another competition or retry.")
+                if (state.level in 1..2) {
+                    OutlinedButton(enabled = !state.loading, onClick = model::back) {
+                        Text("Back in competition list")
+                    }
+                }
+            } else {
+                Text("Save valid credentials to choose a competition.")
+            }
+        }
     }
 }

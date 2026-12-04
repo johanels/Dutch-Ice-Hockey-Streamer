@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyScheduleGame
+import com.example.dutch_ice_hockey_streamer.hockey.MAX_REGISTERED_HOCKEY_DIVISIONS
 import com.example.dutch_ice_hockey_streamer.hockey.formatGameClock
 import com.example.dutch_ice_hockey_streamer.hockey.visibleEventWarning
 import java.time.Instant
@@ -93,13 +94,29 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                     Text("Game browsing", style = MaterialTheme.typography.titleMedium)
                     Text("After preparing a game, use the preview controls to manage the clock, score, penalties, and internal graphics. Game data, rosters and available team/player images are cached for offline use.",
                         style = MaterialTheme.typography.bodySmall)
+                    Text("Registered divisions · ${state.registeredPreferences.size}/$MAX_REGISTERED_HOCKEY_DIVISIONS",
+                        style = MaterialTheme.typography.titleSmall)
+                    if (state.registeredPreferences.isEmpty()) {
+                        Text("Register up to $MAX_REGISTERED_HOCKEY_DIVISIONS divisions below to make their games available for streaming.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.preference?.let { preference ->
-                            OutlinedButton(enabled = state.credentialsReady && !state.loading,
-                                onClick = viewModel::openPreferredSchedule) {
-                                Text("Preferred: ${preference.division.name}")
+                        state.registeredPreferences.forEach { preference ->
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(enabled = state.credentialsReady && !state.loading,
+                                    onClick = { viewModel.openDivisionSchedule(preference) }) {
+                                    Text(preference.division.name)
+                                }
+                                TextButton(
+                                    enabled = !state.loading,
+                                    onClick = { viewModel.unregisterDivision(preference.division.id) }
+                                ) {
+                                    Text("Remove")
+                                }
                             }
                         }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (!state.loaded) {
                             Button(enabled = state.credentialsReady && !state.loading,
                                 onClick = { viewModel.openLeagues() }) { Text("Browse leagues") }
@@ -123,11 +140,13 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                 item(key = "resultsHeading", span = { GridItemSpan(maxLineSpan) }) {
                     Column {
                         HockeyBrowserBackButton(state.level, state.loading, state.division != null, viewModel::back)
+                        val selectedDivision = state.division
                         Text(when (state.level) {
                             0 -> "Leagues"
                             1 -> "Seasons · ${state.league?.name}"
                             2 -> "Divisions · ${state.season?.name}"
-                            3 -> "Games · ${state.division?.name}"
+                            3 -> if (selectedDivision == null) "Registered division games"
+                                else "Games · ${selectedDivision.name}"
                             else -> "Prepared game"
                         }, style = MaterialTheme.typography.titleMedium)
                         val empty = when (state.level) {
@@ -160,7 +179,15 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                             choice.id in state.divisionGameCountFailures -> "${choice.name} · Game count unavailable"
                             else -> "${choice.name} · Counting games..."
                         }
-                        DiscoveryRow(label, !state.loading) { viewModel.openSchedule(choice) }
+                        val registered = state.registeredPreferences.any { it.division.id == choice.id }
+                        DivisionDiscoveryRow(
+                            name = label,
+                            registered = registered,
+                            registrationFull = state.registeredPreferences.size >= MAX_REGISTERED_HOCKEY_DIVISIONS,
+                            enabled = !state.loading,
+                            onOpen = { viewModel.openSchedule(choice) },
+                            onRegister = { viewModel.registerDivision(choice) }
+                        )
                     }
                     3 -> items(state.games) { game ->
                         HockeySectionCard(
@@ -188,7 +215,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                                             formatGameClock(live.remainingMillis),
                                             style = MaterialTheme.typography.bodySmall)
                                     }
-                                    Text("Teams and lineups are frozen for this game.",
+                                    Text("Published lineups refresh from the live game report.",
                                         style = MaterialTheme.typography.bodySmall)
                                 }
                             }
@@ -227,7 +254,7 @@ internal fun HockeyBrowserBackButton(level: Int, loading: Boolean, hasDivision: 
     val destination = when (level) {
         1 -> "leagues"
         2 -> "seasons"
-        3 -> "divisions"
+        3 -> if (hasDivision) "divisions" else "game browsing"
         4 -> if (hasDivision) "games" else "game browsing"
         else -> return
     }
@@ -309,6 +336,33 @@ private fun DiscoveryRow(name: String, enabled: Boolean, onClick: () -> Unit) {
         modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick)
     ) {
         Text(name)
+    }
+}
+
+@Composable
+private fun DivisionDiscoveryRow(
+    name: String,
+    registered: Boolean,
+    registrationFull: Boolean,
+    enabled: Boolean,
+    onOpen: () -> Unit,
+    onRegister: () -> Unit
+) {
+    HockeySectionCard(MaterialTheme.colorScheme.surfaceContainerLow) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+        ) {
+            Text(name, modifier = Modifier.weight(1f).clickable(enabled = enabled, onClick = onOpen))
+            OutlinedButton(
+                enabled = enabled && !registered && !registrationFull,
+                onClick = onRegister
+            ) {
+                Text(if (registered) "Registered" else "Register")
+            }
+            TextButton(enabled = enabled, onClick = onOpen) { Text("Games") }
+        }
     }
 }
 

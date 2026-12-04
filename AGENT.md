@@ -161,7 +161,7 @@ Exercise denial and subsequent approval, then uninstall only this test package.
 YouTube uses Google's Android `AuthorizationClient` and explicit authorized-channel
 confirmation. Reauthorize for broadcast selection; do not persist tokens or fetched
 ingestion keys, log authorization results, or embed OAuth JSON/client secrets.
-Setup/channel metadata and preferred hockey competition are stored in no-backup
+Setup/channel metadata and registered hockey divisions are stored in no-backup
 files. Selecting a manual RTMP connection disables the YouTube destination without
 deleting the saved channel. Keep the preview composed beneath broadcast selection
 so confirming transmission does not recreate camera use cases.
@@ -208,12 +208,14 @@ snapshots omit unavailable competition rather than borrow unrelated preferences.
 Preserve draft edits for the same game across recomposition/restoration; selecting
 a different game resets the prefill. Existing YouTube events remain unchanged.
 
-New dependency provenance: `com.google.android.gms:play-services-auth` from Google
-Maven, used for supported native Google API authorization rather than a custom OAuth
-implementation. Its published POM declares the Android Software Development Kit
-License (https://developer.android.com/studio/terms.html); reviewed the declared
-license and official Android authorization guidance. This integration requires
-Google Play services and introduces no reference-app code or media dependency.
+Dependency provenance: `com.google.android.gms:play-services-auth` from Google
+Maven is retained for silent native authorization of existing connections.
+Interactive browser OAuth follows OBS Studio's installed-app model: a separate
+Desktop client, PKCE, and a loopback callback. The Desktop client secret is read
+from ignored `local.properties` at build time; never add it to tracked files,
+logs, or activity notes. Access tokens remain in memory. Browser authorization
+stores its refresh token encrypted with Android Keystore in no-backup storage,
+restores it on startup, and clears it when the user disconnects.
 
 `GpuPipeline` starts independent H.264 and AAC encoders for the local connection. The
 compositor draws the uninterrupted live composite to that encoder before applying any

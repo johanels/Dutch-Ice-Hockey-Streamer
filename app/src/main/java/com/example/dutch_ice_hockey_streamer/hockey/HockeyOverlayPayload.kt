@@ -20,9 +20,6 @@ fun HockeyDiscoveryState.overlayPayload(includeBrandLogo: Boolean = false): JSON
         .put("message", graphicMessage(prepared, graphic, branding))
         .put("broadcasterName", branding.broadcasterName)
         .put("scoreboardText", branding.scoreboardText)
-    if (graphic == HockeyGraphic.START) {
-        payload.put("startMessage", branding.startMessage)
-    }
     if (includeBrandLogo) {
         payload.put("broadcasterLogoDataUrl", branding.broadcasterLogoDataUrl)
     }
@@ -31,13 +28,18 @@ fun HockeyDiscoveryState.overlayPayload(includeBrandLogo: Boolean = false): JSON
         val remainingSeconds = (penalty.remainingMillis(elapsed) + 999) / 1000
         penalties.put(JSONObject()
             .put("side", penalty.side.name)
+            .put("jerseyNumber", penaltyJerseyNumber(
+                penalty.playerId,
+                penaltyRoster(if (penalty.side == HockeySide.HOME) prepared.homeTeam else prepared.awayTeam)
+            ))
             .put("minutes", remainingSeconds / 60)
             .put("seconds", remainingSeconds % 60)
             .put("remaining", true))
     }
     payload.put("penalties", penalties)
     payload.put("items", when (graphic) {
-        HockeyGraphic.TEAMS, HockeyGraphic.LINEUPS -> lineups(prepared)
+        HockeyGraphic.TEAMS -> teams(prepared)
+        HockeyGraphic.LINEUPS -> lineups(prepared)
         HockeyGraphic.EVENTS -> events(prepared)
         else -> JSONArray()
     })
@@ -50,27 +52,83 @@ fun formatGameClock(millis: Long): String {
 }
 
 private fun lineups(prepared: HockeyPreparedGame): JSONArray {
+    val data = prepared.report.optJSONObject("data") ?: return JSONArray()
+    val gameData = data.optJSONObject("gameData") ?: return JSONArray()
+    if (gameData.optInt("gameStatus", 0) <= 0) return JSONArray()
     val items = JSONArray()
-    appendRoster(items, prepared.homeTeam, HockeySide.HOME)
-    appendRoster(items, prepared.awayTeam, HockeySide.AWAY)
+    appendPublishedRoster(
+        items,
+        data.optJSONArray("homeFieldPlayers"),
+        data.optJSONArray("homeGoalKeepers"),
+        prepared.homeTeam,
+        HockeySide.HOME
+    )
+    appendPublishedRoster(
+        items,
+        data.optJSONArray("awayFieldPlayers"),
+        data.optJSONArray("awayGoalKeepers"),
+        prepared.awayTeam,
+        HockeySide.AWAY
+    )
     return items
 }
 
-private fun appendRoster(items: JSONArray, team: JSONObject, side: HockeySide) {
+private fun teams(prepared: HockeyPreparedGame): JSONArray {
+    val items = JSONArray()
+    appendTeamRoster(items, prepared.homeTeam, HockeySide.HOME)
+    appendTeamRoster(items, prepared.awayTeam, HockeySide.AWAY)
+    return items
+}
+
+private fun appendTeamRoster(items: JSONArray, team: JSONObject, side: HockeySide) {
     val roster = team.optJSONObject("data")?.optJSONArray("teamRoster") ?: return
     for (index in 0 until roster.length()) {
-        val player = roster.optJSONObject(index) ?: continue
-        val first = player.optString("playerFirstname").takeUnless { it == "null" }.orEmpty()
-        val middle = player.optString("playerMiddlename").takeUnless { it == "null" }.orEmpty()
-        val last = player.optString("playerLastname").takeUnless { it == "null" }.orEmpty()
-        val name = listOf(first, middle, last).filter { it.isNotBlank() }.joinToString(" ")
-        items.put(JSONObject()
-            .put("side", side.name)
-            .put("imageKey", "${side.name}:$index")
-            .put("name", name.ifBlank { "Player" })
-            .put("number", player.optString("playerJerseyNr", ""))
-            .put("position", player.optString("position", "")))
+        appendLineupPlayer(items, roster.optJSONObject(index) ?: continue, side, index)
     }
+}
+
+private fun appendPublishedRoster(
+    items: JSONArray,
+    fieldPlayers: JSONArray?,
+    goalkeepers: JSONArray?,
+    team: JSONObject,
+    side: HockeySide
+) {
+    listOfNotNull(fieldPlayers, goalkeepers).forEach { roster ->
+        for (index in 0 until roster.length()) {
+            val player = roster.optJSONObject(index) ?: continue
+            val rosterIndex = teamRosterIndex(team, player.optionalText("id"))
+            appendLineupPlayer(items, player, side, rosterIndex)
+        }
+    }
+}
+
+private fun teamRosterIndex(team: JSONObject, playerId: String?): Int? {
+    if (playerId == null) return null
+    val roster = team.optJSONObject("data")?.optJSONArray("teamRoster") ?: return null
+    return (0 until roster.length()).firstOrNull { index ->
+        roster.optJSONObject(index)?.optionalText("id") == playerId
+    }
+}
+
+private fun appendLineupPlayer(
+    items: JSONArray,
+    player: JSONObject,
+    side: HockeySide,
+    rosterIndex: Int?
+) {
+    val first = player.optString("playerFirstname").takeUnless { it == "null" }.orEmpty()
+    val middle = player.optString("playerMiddlename").takeUnless { it == "null" }.orEmpty()
+    val last = player.optString("playerLastname").takeUnless { it == "null" }.orEmpty()
+    val name = listOf(first, middle, last).filter { it.isNotBlank() }.joinToString(" ")
+    items.put(JSONObject()
+        .put("side", side.name)
+        .put("imageKey", rosterIndex?.let { "${side.name}:$it" }
+            ?: player.optionalText("id")?.let { "PLAYER:$it" }
+            ?: "")
+        .put("name", name.ifBlank { "Player" })
+        .put("number", player.optString("playerJerseyNr", ""))
+        .put("position", player.optString("position", "")))
 }
 
 private fun events(prepared: HockeyPreparedGame): JSONArray {
@@ -226,7 +284,7 @@ private fun graphicMessage(
     graphic: HockeyGraphic,
     branding: HockeyBranding
 ): String = when (graphic) {
-    HockeyGraphic.START -> branding.startMessage.ifBlank { "${prepared.game.homeName} vs ${prepared.game.awayName}" }
+    HockeyGraphic.START -> "${prepared.game.homeName} vs ${prepared.game.awayName}"
     HockeyGraphic.STANDBY -> branding.standbyMessage
     HockeyGraphic.END -> branding.endMessage
     else -> ""

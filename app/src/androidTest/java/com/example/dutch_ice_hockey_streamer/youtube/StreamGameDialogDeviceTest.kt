@@ -45,7 +45,7 @@ class StreamGameDialogDeviceTest {
                 StreamGameDialog(state, false, { selected = it }, {}, {}, {})
             }
         }
-        compose.onNodeWithText("Sample division").assertExists()
+        compose.onNodeWithText("1 registered division").assertExists()
         compose.onNodeWithText("Sample rink", substring = true).assertExists()
         compose.onNodeWithText("Confirm game").assertDoesNotExist()
         val card = compose.onNode(hasText("Home vs", substring = true) and hasClickAction())
@@ -63,7 +63,7 @@ class StreamGameDialogDeviceTest {
             }
         }
         compose.onNode(hasText("Home vs", substring = true) and hasClickAction()).assertIsNotEnabled()
-        compose.onNodeWithText("HockeyData settings").assertExists()
+        compose.onNodeWithText("1 registered division").assertExists()
     }
 
     @Test fun missingPreferenceOffersSettings() {
@@ -95,16 +95,40 @@ class StreamGameDialogDeviceTest {
             .fetchSemanticsNode().boundsInRoot
         assertTrue(secondBounds.left >= firstBounds.right)
         assertEquals(firstBounds.top, secondBounds.top, 1f)
-        val image = compose.onNode(hasAnyDescendant(hasText("Sample division")) and
+        val image = compose.onNode(hasAnyDescendant(hasText("1 registered division")) and
             hasAnyDescendant(hasText("Other Home vs\nOther Away"))).captureToImage().asAndroidBitmap()
         val file = java.io.File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "stream-game-grid.png")
         file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
-        compose.onNodeWithText("HockeyData settings").performClick()
+        compose.onNodeWithText("1 registered division").performClick()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.runOnIdle {
             assertEquals(1, settings)
             assertEquals(1, closed)
         }
+    }
+
+    @Test fun jumpToPastScrollsToPastGames() {
+        val future = (0..29).map { index ->
+            game.copy(
+                id = "future-$index",
+                homeName = "Future $index",
+                startUtcMillis = System.currentTimeMillis() + 86_400_000L + index
+            )
+        }
+        val past = game.copy(
+            id = "past",
+            homeName = "Past",
+            awayName = "Match",
+            startUtcMillis = System.currentTimeMillis() - 86_400_000L
+        )
+        compose.setContent {
+            MaterialTheme {
+                StreamGameDialog(state.copy(games = future + past), false, {}, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("Past vs\nMatch").assertDoesNotExist()
+        compose.onNodeWithText("Jump to past").performClick()
+        compose.onNodeWithText("Past vs\nMatch").assertIsDisplayed()
     }
 
     @Test fun resumeModalUsesGameCardAndAlignedActions() {

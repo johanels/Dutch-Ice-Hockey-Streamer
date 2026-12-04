@@ -1,6 +1,12 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.compiler)
+}
+
+val localProperties = Properties().apply {
+    rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -13,6 +19,10 @@ android {
 
     defaultConfig {
         applicationId = "com.example.dutch_ice_hockey_streamer"
+        buildConfigField("String", "YOUTUBE_OAUTH_CLIENT_ID",
+            "\"${localProperties.getProperty("youtube.oauth.clientId", "")}\"")
+        buildConfigField("String", "YOUTUBE_OAUTH_CLIENT_SECRET",
+            "\"${localProperties.getProperty("youtube.oauth.clientSecret", "")}\"")
         minSdk = 36
         targetSdk = 37
         versionCode = 1

@@ -133,6 +133,26 @@ class SetupDeviceTest {
         assertEquals(preference, HockeyPreferenceStore(context).load())
     }
 
+    @Test fun upToThreeHockeyDivisionsPersist() = runBlocking {
+        val store = HockeyPreferenceStore(context)
+        val registered = (1..3).map { index ->
+            HockeyPreference(
+                HockeyChoice("league$index", "League $index"),
+                HockeyChoice("season$index", "Season $index"),
+                HockeyChoice("division$index", "Division $index")
+            )
+        }
+        store.saveAll(registered)
+        assertEquals(registered, store.loadAll())
+        try {
+            store.saveAll(registered + registered.first().copy(
+                division = HockeyChoice("division4", "Division 4")
+            ))
+            fail("A fourth division should be rejected")
+        } catch (_: IllegalArgumentException) { }
+        assertEquals(registered, store.loadAll())
+    }
+
     @Test fun channelConfirmationIsExplicitAndCancelledAuthorizationIsRecoverable() = runBlocking {
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")

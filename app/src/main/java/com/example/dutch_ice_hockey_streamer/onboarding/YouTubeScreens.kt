@@ -1,9 +1,6 @@
 package com.example.dutch_ice_hockey_streamer.onboarding
 
-import android.app.Activity
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.IntentSenderRequest
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -34,47 +31,16 @@ import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
 
 @Composable
-fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
-    val context = LocalContext.current
-    val client = remember(context) { Identity.getAuthorizationClient(context) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
-        val cancelled = result.resultCode != Activity.RESULT_OK
-        if (result.data == null) {
-            model.authorizationFailed(cancelled = cancelled)
-        } else {
-            try {
-                val authorization = client.getAuthorizationResultFromIntent(result.data)
-                if (cancelled) model.authorizationFailed(cancelled = true)
-                else if (YOUTUBE_SCOPE !in authorization.grantedScopes) model.authorizationFailed()
-                else model.authorized(authorization.accessToken)
-            } catch (e: ApiException) {
-                model.authorizationFailed(cancelled = cancelled, statusCode = e.statusCode)
-            }
-        }
-    }
-    return {
-        model.authorizationStarted()
-        val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(YOUTUBE_SCOPE)))
-            .setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT).build()
-        client.authorize(request).addOnSuccessListener { result ->
-            if (result.hasResolution()) {
-                val intent = result.pendingIntent
-                if (intent == null) model.authorizationFailed()
-                else launcher.launch(IntentSenderRequest.Builder(intent).build())
-            } else if (YOUTUBE_SCOPE !in result.grantedScopes) model.authorizationFailed()
-            else model.authorized(result.accessToken)
-        }.addOnFailureListener { error ->
-            model.authorizationFailed(statusCode = (error as? ApiException)?.statusCode)
-        }
-    }
-}
-
-@Composable
 fun rememberSilentYouTubeAuthorization(model: SetupViewModel, loadScheduled: Boolean = true): () -> Unit {
     val context = LocalContext.current
     val client = remember(context) { Identity.getAuthorizationClient(context) }
     return {
-        if (!model.state.value.busy) {
+        val state = model.state.value
+        if (state.authorized) {
+            Unit
+        } else if (state.progress.authorizationMode == SetupAuthorizationMode.BROWSER) {
+            model.silentBrowserAuthorizationNeedsSettings()
+        } else if (!state.busy) {
             model.authorizationStarted()
             val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(YOUTUBE_SCOPE))).build()
             client.authorize(request).addOnSuccessListener { result ->
@@ -99,15 +65,90 @@ fun YouTubeAccountFields(model: SetupViewModel, authorize: () -> Unit, compact: 
         Text("YouTube requires channel-management permission to create broadcasts. The app does not receive your Google password.")
     }
     Button(enabled = !state.busy, onClick = authorize) {
-        Text(if (state.progress.channelId.isBlank()) "Connect Google account" else "Reconnect / change account or channel")
+        Text(
+            if (state.progress.channelId.isBlank()) "Connect Google or Brand Account"
+            else "Reconnect / change Google or Brand Account"
+        )
     }
-    state.channels.forEach { channel ->
-        OutlinedButton(enabled = !state.busy, onClick = { model.selectChannel(channel) }) {
-            Text("Use ${channel.name}")
+    if (state.channels.isNotEmpty()) {
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Available channels", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (state.channels.size == 1) {
+                        "Google returned one channel for the selected account identity."
+                    } else {
+                        "Select the channel this device should use."
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+                state.channels.forEach { channel ->
+                    val selected = channel.id == state.progress.channelId
+                    OutlinedCard(
+                        onClick = { model.selectChannel(channel) },
+                        enabled = !state.busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        border = BorderStroke(
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.outlineVariant
+                        )
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            RadioButton(selected = selected, onClick = null, enabled = !state.busy)
+                            Column(Modifier.weight(1f)) {
+                                Text(channel.name, style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (selected) "Selected" else "Available",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
+    } else if (state.progress.channelId.isBlank() && state.authorized) {
+        Text("No channels were returned for this account. Connect another Google account or create a channel first.")
     }
     if (state.channels.isNotEmpty() && !compact) {
-        Text("Confirm the channel returned by Google. If your managed/Brand channel is missing, do not continue with the wrong channel; use manual RTMP in Settings instead.")
+        Text(
+            "If a channel is missing, YouTube Studio Editor or Manager access may be the reason. " +
+                "OAuth authorizes a Google or Brand Account identity, and delegated channel " +
+                "permissions do not carry over to YouTube APIs."
+        )
+    }
+    if (!compact && state.authorized) {
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            )
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Why don't I see every channel?", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "This screen selects YouTube channels after Google authorizes a Google or " +
+                        "Brand Account identity. Studio Editor/Manager access can manage live " +
+                        "streams in YouTube, but channel-permissions delegates cannot manage the " +
+                        "channel through YouTube APIs. If Brand Account access shows \"Users\" " +
+                        "and directs you back to YouTube, access has moved exclusively to Studio " +
+                        "permissions. Connect as the account that owns the channel or use " +
+                        "manual RTMP in Settings.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
     }
     if (state.progress.channelId.isNotBlank()) {
         Text("Saved channel: ${state.progress.channelName}")
@@ -268,7 +309,12 @@ fun YouTubeBroadcastScreen(
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Text("Choose an authorized channel, or use Google to select another account or Brand channel.")
+                Text(
+                    "Choose a channel belonging to the authorized Google or Brand Account. A " +
+                        "channel-permissions Editor or Manager can use YouTube Studio but cannot " +
+                        "manage the channel through YouTube APIs. Reconnect as the owner identity " +
+                        "or use manual RTMP."
+                )
                 state.channels.forEach { channel ->
                     OutlinedButton(enabled = !state.busy, onClick = {
                         model.selectChannel(channel, loadScheduled = true)
