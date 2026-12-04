@@ -54,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -367,23 +368,21 @@ private fun CameraRailAction(
 
 @Composable
 internal fun StopStreamConfirmation(
-    isRecording: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    com.example.dutch_ice_hockey_streamer.ui.StudioConfirmationDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Stop stream?") },
-        text = {
-            Text(
-                (if (isRecording) "This will stop the stream and local recording. "
-                else "This will stop the stream. ") +
-                    "Check your streaming platform to confirm the broadcast has ended."
-            )
-        },
-        confirmButton = { Button(onClick = onConfirm) { Text("Stop stream") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        Surface(Modifier.widthIn(max = 280.dp).wrapContentHeight().testTag("stop-stream-confirmation"),
+            shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+                Button(onClick = onConfirm) { Text("Stop") }
+            }
+        }
+    }
 }
 
 @SuppressLint("ClickableViewAccessibility", "SetJavaScriptEnabled", "RestrictedApi")
@@ -425,7 +424,6 @@ fun MainPreviewScreen(
     }
     if (confirmStopStream && isStreaming) {
         StopStreamConfirmation(
-            isRecording = isRecording,
             onConfirm = {
                 confirmStopStream = false
                 onStopStreaming()

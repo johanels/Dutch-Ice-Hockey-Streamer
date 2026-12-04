@@ -131,7 +131,7 @@ class YouTubeStreamDialogsDeviceTest {
         assertEquals(1, stop)
     }
 
-    @Test fun orangeRecordActionPulsesAndOnlyRequestsConfirmationWhenReady() {
+    @Test fun orangeRecordActionPulsesAndOnlyRequestsGoLiveWhenReady() {
         val ready = mutableStateOf(false)
         val live = mutableStateOf(false)
         var goLive = 0

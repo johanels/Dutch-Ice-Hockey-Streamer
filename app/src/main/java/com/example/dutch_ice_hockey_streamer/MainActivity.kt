@@ -82,7 +82,6 @@ class MainActivity : ComponentActivity() {
                     var permissionsRequested by rememberSaveable { mutableStateOf(false) }
                     val setupState by setup.state.collectAsState()
                     val connected by viewModel.isStreaming.collectAsState()
-                    var confirmGoLive by remember { mutableStateOf(false) }
                     var confirmLocalStop by remember { mutableStateOf(false) }
                     var confirmFinishDisconnected by remember { mutableStateOf(false) }
                     var confirmForgetRecovery by remember { mutableStateOf(false) }
@@ -231,7 +230,7 @@ class MainActivity : ComponentActivity() {
                                         youTubeBusy = setupState.busy,
                                         onYouTubeRecord = {
                                             if (connected && setupState.previewReady && !setupState.busy) {
-                                                confirmGoLive = true
+                                                setup.goLive(viewModel::startRecordingForGoLive, viewModel::onYouTubeLiveRequested)
                                             }
                                         }
                                     )
@@ -247,18 +246,6 @@ class MainActivity : ComponentActivity() {
                                             onRetry = { setup.startYouTubePreview() },
                                             onStopLocally = { confirmLocalStop = true },
                                             onEndBroadcast = { confirmFinishDisconnected = true })
-                                    }
-                                    if (confirmGoLive) {
-                                        StudioConfirmationDialog(
-                                            onDismissRequest = { confirmGoLive = false },
-                                            title = { Text("Go live on YouTube?") },
-                                            text = { Text("Start local recording and make this broadcast live for its selected audience.") },
-                                            confirmButton = { Button(onClick = {
-                                                confirmGoLive = false
-                                                setup.goLive(viewModel::startRecordingForGoLive, viewModel::onYouTubeLiveRequested)
-                                            }) { Text("Go live and record") } },
-                                            dismissButton = { TextButton(onClick = { confirmGoLive = false }) { Text("Cancel") } }
-                                        )
                                     }
                                     if (confirmLocalStop) {
                                         StudioConfirmationDialog(

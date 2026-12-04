@@ -174,7 +174,7 @@ ready states, preserving other writable production settings and verifying the up
 Once RTMP connects, wait for active ingest, request `testing` (never `live`), and poll
 for `testing` before enabling the explicit Go live and record action. Surface preview
 timeouts/errors with a retry action; never treat RTMP connectivity as preview readiness.
-Use `StudioDialog` / `StudioConfirmationDialog` for every app-owned modal so it
+Use `StudioDialog` / `StudioConfirmationDialog` for app-owned setup/operator modals so each
 shares the game picker's panel, spacing, header and actions. Keep creation progress
 outside scrolling form content and disable editing/dismissal during mutations.
 Clear `operationMessage` on completion, failure and cancellation.
@@ -187,7 +187,10 @@ responsive image area. Channel switching requires explicit authorized selection
 and reloading scheduled broadcasts; never silently accept a mismatched account.
 Show private-preview preparation/errors in a centered modal, not a preview
 banner. When connected preview is ready, pulse the record control orange and
-open go-live confirmation on tap; never auto-start recording or publishing.
+start recording and request go-live directly on tap, without another confirmation.
+Never auto-start recording or publishing merely because preview becomes ready.
+Stop-stream confirmation is a small centered, content-sized panel with only
+Cancel and Stop buttons, retaining the shared surface color and rounded shape.
 Confirm channel/title/visibility before
 sending any video; stopping ingestion is not proof of broadcast completion.
 In-memory pending stream IDs prevent duplicate stream creation on bind retries
