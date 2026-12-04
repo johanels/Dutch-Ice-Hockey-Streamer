@@ -371,15 +371,59 @@ internal fun StopStreamConfirmation(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    ActionConfirmation(
+        title = "End Stream",
+        confirmText = "Stop",
+        testTag = "stop-stream-confirmation",
+        onConfirm = onConfirm,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+internal fun StopRecordingConfirmation(
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    ActionConfirmation(
+        title = "Stop Recording",
+        confirmText = "Stop",
+        testTag = "stop-recording-confirmation",
+        onConfirm = onConfirm,
+        onDismiss = onDismiss
+    )
+}
+
+@Composable
+private fun ActionConfirmation(
+    title: String,
+    confirmText: String,
+    testTag: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
             usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-        Surface(Modifier.widthIn(max = 280.dp).wrapContentHeight().testTag("stop-stream-confirmation"),
+        Surface(Modifier.widthIn(max = 280.dp).wrapContentHeight().testTag(testTag),
             shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
-            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                OutlinedButton(onClick = onDismiss) { Text("Cancel") }
-                Button(onClick = onConfirm) { Text("Stop") }
+            Column(
+                Modifier.padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(onClick = onDismiss) { Text("Cancel") }
+                    Button(onClick = onConfirm) { Text(confirmText) }
+                }
             }
         }
     }
@@ -419,8 +463,12 @@ fun MainPreviewScreen(
     val isRecording by viewModel.isRecording.collectAsState()
     val isStreamConnecting by viewModel.isStreamConnecting.collectAsState()
     var confirmStopStream by remember { mutableStateOf(false) }
+    var confirmStopRecording by remember { mutableStateOf(false) }
     LaunchedEffect(isStreaming) {
         if (!isStreaming) confirmStopStream = false
+    }
+    LaunchedEffect(isRecording) {
+        if (!isRecording) confirmStopRecording = false
     }
     if (confirmStopStream && isStreaming) {
         StopStreamConfirmation(
@@ -429,6 +477,15 @@ fun MainPreviewScreen(
                 onStopStreaming()
             },
             onDismiss = { confirmStopStream = false }
+        )
+    }
+    if (confirmStopRecording && isRecording) {
+        StopRecordingConfirmation(
+            onConfirm = {
+                confirmStopRecording = false
+                viewModel.toggleRecording()
+            },
+            onDismiss = { confirmStopRecording = false }
         )
     }
     val streamMetrics by viewModel.streamMetrics.collectAsState()
@@ -1288,7 +1345,10 @@ fun MainPreviewScreen(
                                 recording = isRecording,
                                 modifier = Modifier.weight(1f),
                                 onGoLive = onYouTubeRecord,
-                                onToggleRecording = viewModel::toggleRecording
+                                onToggleRecording = {
+                                    if (isRecording) confirmStopRecording = true
+                                    else viewModel.toggleRecording()
+                                }
                             )
                         }
 

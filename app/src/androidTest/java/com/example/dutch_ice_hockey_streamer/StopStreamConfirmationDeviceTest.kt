@@ -29,6 +29,7 @@ class StopStreamConfirmationDeviceTest {
                 StopStreamConfirmation({ confirmed++ }, { dismissed++ })
             }
         }
+        compose.onNodeWithText("End Stream").assertExists()
         compose.onNodeWithText("Stop").assertExists()
         compose.onAllNodes(hasClickAction()).assertCountEquals(2)
         val node = compose.onNodeWithTag("stop-stream-confirmation").fetchSemanticsNode()
@@ -36,7 +37,7 @@ class StopStreamConfirmationDeviceTest {
         val screenPosition = node.layoutInfo.coordinates.localToScreen(androidx.compose.ui.geometry.Offset.Zero)
         val density = compose.activity.resources.displayMetrics.density
         assertTrue("Stop dialog must be narrow", panel.width <= 280 * density)
-        assertTrue("Stop dialog must wrap the buttons", panel.height <= 100 * density)
+        assertTrue("Stop dialog must remain compact", panel.height <= 140 * density)
         val metrics = compose.activity.windowManager.currentWindowMetrics.bounds
         assertEquals(metrics.width() / 2f, screenPosition.x + panel.width / 2, 3 * density)
         assertEquals(metrics.height() / 2f, screenPosition.y + panel.height / 2, 30 * density)
@@ -61,7 +62,37 @@ class StopStreamConfirmationDeviceTest {
                 StopStreamConfirmation({ confirmed++ }, { dismissed++ })
             }
         }
-        compose.onNodeWithText("Stop stream?").assertDoesNotExist()
+        compose.onNodeWithText("Stop").performClick()
+        compose.runOnIdle {
+            assertEquals(1, confirmed)
+            assertEquals(0, dismissed)
+        }
+    }
+
+    @Test fun recordingConfirmationCanBeCancelled() {
+        var confirmed = 0
+        var dismissed = 0
+        compose.setContent {
+            MaterialTheme {
+                StopRecordingConfirmation({ confirmed++ }, { dismissed++ })
+            }
+        }
+        compose.onNodeWithText("Stop Recording").assertExists()
+        compose.onNodeWithText("Cancel").performClick()
+        compose.runOnIdle {
+            assertEquals(0, confirmed)
+            assertEquals(1, dismissed)
+        }
+    }
+
+    @Test fun recordingConfirmationInvokesStopOnlyWhenConfirmed() {
+        var confirmed = 0
+        var dismissed = 0
+        compose.setContent {
+            MaterialTheme {
+                StopRecordingConfirmation({ confirmed++ }, { dismissed++ })
+            }
+        }
         compose.onNodeWithText("Stop").performClick()
         compose.runOnIdle {
             assertEquals(1, confirmed)
