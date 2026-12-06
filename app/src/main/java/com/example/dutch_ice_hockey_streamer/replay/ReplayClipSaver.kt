@@ -122,17 +122,20 @@ class ReplayClipSaver(context: Context, private val onStatus: (String) -> Unit) 
     }
 
     /** Blocking export for a dedicated file worker. The caller retains ownership of [clip]. */
-    internal fun export(clip: ReplayClip): Uri {
+    internal fun export(
+        clip: ReplayClip,
+        name: String = "${LocalDateTime.now().format(FILE_TIMESTAMP)}_replay.mp4",
+        relativePath: String = "${Environment.DIRECTORY_MOVIES}/WhoElsStreamer"
+    ): Uri {
         checkActive()
         status("Saving replay")
-        val name = "${LocalDateTime.now().format(FILE_TIMESTAMP)}_replay.mp4"
         var uri: Uri? = null
         var published = false
         try {
             uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/WhoElsStreamer")
+                put(MediaStore.Video.Media.RELATIVE_PATH, relativePath)
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }) ?: throw IOException("Could not create gallery item")
             resolver.openFileDescriptor(uri, "rw")?.use { destination ->
@@ -431,8 +434,11 @@ class ReplayClipSaver(context: Context, private val onStatus: (String) -> Unit) 
                             }
                         }
                     }
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 && submittedFrames < targetFrames) {
-                        throw IOException("Recorded audio ends before the complete ten-second window")
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                        if (submittedFrames < targetFrames) {
+                            throw IOException("Recorded audio ends before the complete ten-second window")
+                        }
+                        break
                     }
                 } finally {
                     decode.releaseOutputBuffer(index, false)

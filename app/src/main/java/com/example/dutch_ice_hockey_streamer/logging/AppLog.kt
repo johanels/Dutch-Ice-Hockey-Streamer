@@ -93,23 +93,26 @@ object AppLog {
 
     suspend fun files(): List<LogFileInfo> = onWorker { requireStore().list() }
 
-    suspend fun streamEventTimings(): List<String> = onWorker { requireStore().streamEvents() }
+    suspend fun streamEventTimings(gameLogName: String?): List<String> = onWorker {
+        gameLogName?.let { requireStore().streamEvents(it) } ?: emptyList()
+    }
 
     fun currentActiveGameLogName(): String? = activeGameLogName
 
-    suspend fun publishGameToMovies(application: Application, session: com.example.dutch_ice_hockey_streamer.StreamStorageSession): Boolean =
+    suspend fun publishGameToDocuments(application: Application, session: com.example.dutch_ice_hockey_streamer.StreamStorageSession): Boolean =
         onWorker {
             val source = session.gameLogName?.let(requireStore()::file) ?: return@onWorker false
             val resolver = application.contentResolver
             val name = session.logName()
-            val relativePath = session.mediaPath("Recording")
-            var uri: Uri? = resolver.query(
+            val relativePath = session.documentPath("Recording").trimEnd('/') + "/"
+            val existing = resolver.query(
                 MediaStore.Files.getContentUri("external"),
                 arrayOf(MediaStore.Files.FileColumns._ID),
                 "${MediaStore.Files.FileColumns.DISPLAY_NAME}=? AND ${MediaStore.Files.FileColumns.RELATIVE_PATH}=?",
                 arrayOf(name, relativePath),
                 null
-            )?.use { cursor ->
+            ) ?: throw IOException("Cannot query recording logs")
+            var uri: Uri? = existing.use { cursor ->
                 if (cursor.moveToFirst()) {
                     Uri.withAppendedPath(
                         MediaStore.Files.getContentUri("external"),

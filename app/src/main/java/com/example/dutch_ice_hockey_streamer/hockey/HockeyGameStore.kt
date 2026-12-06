@@ -33,6 +33,7 @@ class HockeyGameStore(context: Context) {
                         put("durationMillis", penalty.durationMillis)
                         put("startedAtMillis", penalty.startedAtMillis)
                         put("playerId", penalty.playerId ?: JSONObject.NULL)
+                        put("jerseyNumber", penalty.jerseyNumber ?: JSONObject.NULL)
                         put("removed", penalty.removed)
                     })
                 }
@@ -79,7 +80,8 @@ class HockeyGameStore(context: Context) {
                         durationMillis = penalty.getLong("durationMillis"),
                         startedAtMillis = penalty.getLong("startedAtMillis"),
                         playerId = if (penalty.isNull("playerId")) null else penalty.getString("playerId"),
-                        removed = penalty.getBoolean("removed")
+                        removed = penalty.getBoolean("removed"),
+                        jerseyNumber = if (penalty.isNull("jerseyNumber")) null else penalty.getString("jerseyNumber")
                     )
                 }
             )

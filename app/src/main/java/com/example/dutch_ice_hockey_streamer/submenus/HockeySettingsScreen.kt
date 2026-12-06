@@ -86,7 +86,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
             }
             item(key = "branding") {
                 HockeySectionCard(MaterialTheme.colorScheme.surfaceContainer) {
-                    if (!state.loading) BrandingFields(viewModel)
+                    if (state.brandingLoaded) BrandingFields(viewModel)
                 }
             }
             item(key = "browsing", span = { GridItemSpan(maxLineSpan) }) {

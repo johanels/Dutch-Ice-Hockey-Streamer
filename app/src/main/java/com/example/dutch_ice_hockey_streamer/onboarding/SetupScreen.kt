@@ -96,7 +96,7 @@ fun SetupScreen(
             when (step) {
                 0 -> SetupCard { YouTubeAccountFields(model, authorize) }
                 1 -> SetupCard { HockeySetupFields(hockey) { model.navigate(2) } }
-                2 -> SetupCard { if (!h.loading) BrandingFields(hockey) { model.navigate(3) } }
+                2 -> SetupCard { if (h.brandingLoaded) BrandingFields(hockey) { model.navigate(3) } }
                 3 -> ReviewSetup(state, h)
             }
             h.status?.let { if (step != 0) Text(it, color = MaterialTheme.colorScheme.primary) }

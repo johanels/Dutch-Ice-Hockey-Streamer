@@ -14,6 +14,11 @@ import com.example.dutch_ice_hockey_streamer.pipeline.GpuPipeline
 import com.example.dutch_ice_hockey_streamer.pipeline.gl.GlCore
 import com.example.dutch_ice_hockey_streamer.replay.LocalReplayBuffer
 import com.example.dutch_ice_hockey_streamer.replay.ReplayClip
+import com.example.dutch_ice_hockey_streamer.replay.ReplayClipSaver
+import com.example.dutch_ice_hockey_streamer.replay.ReplayLocation
+import com.example.dutch_ice_hockey_streamer.replay.ReplayMetadataRepository
+import com.example.dutch_ice_hockey_streamer.replay.ReplayRecord
+import com.example.dutch_ice_hockey_streamer.replay.ReplaySaveStatus
 import com.pedro.common.TimeUtils
 import com.pedro.encoder.Frame
 import com.pedro.encoder.input.audio.GetMicrophoneData
@@ -22,9 +27,12 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.io.IOException
 import java.time.LocalDateTime
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -37,13 +45,55 @@ import kotlin.math.sin
 /** Uses only synthetic pictures/audio and its own files/database; no LAN or camera permissions. */
 @RunWith(AndroidJUnit4::class)
 class LocalReplayDeviceTest {
+    @Test fun startupPreservesReferencedLegacyFilesAcrossLocations() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val id = UUID.randomUUID().toString()
+        val directory = File(context.cacheDir, "local-replay-test-$id").apply { check(mkdirs()) }
+        val database = "local-replay-test-$id.db"
+        val legacy = File(directory, "legacy.mp4").apply { writeBytes(byteArrayOf(1)) }
+        val otherMatch = File(directory, "other.mp4").apply { writeBytes(byteArrayOf(2)) }
+        val orphan = File(directory, "orphan.mp4").apply { writeBytes(byteArrayOf(3)) }
+        try {
+            ReplayMetadataRepository(context, database).use { repository ->
+                listOf("local-buffer" to legacy, "another-match" to otherMatch).forEachIndexed { index, (location, file) ->
+                    repository.put(ReplayRecord(
+                        captureId = "legacy-$index", capturedAtMs = index.toLong(), durationUs = 10_000_000,
+                        location = ReplayLocation.THIS_DEVICE, locationId = location,
+                        localUri = Uri.fromFile(file).toString(), playbackOffsetUs = 0,
+                        saveStatus = ReplaySaveStatus.READY, available = true
+                    ))
+                }
+            }
+            LocalReplayBuffer(context, directory, database).use { buffer ->
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                while (!buffer.state.value.libraryReady && buffer.state.value.error == null &&
+                    System.nanoTime() < deadline) Thread.sleep(25)
+                assertNull(buffer.state.value.error)
+                assertTrue(buffer.state.value.libraryReady)
+                assertTrue(legacy.isFile)
+                assertTrue(otherMatch.isFile)
+                assertFalse(orphan.exists())
+            }
+        } finally {
+            directory.listFiles()?.forEach { it.delete() }
+            directory.delete()
+            context.deleteDatabase(database)
+        }
+    }
+
     @Test fun savesLastThreePlaysSelectedTenSecondsAndKeepsBufferingLive() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val id = UUID.randomUUID().toString()
         val directory = File(context.cacheDir, "local-replay-test-$id")
         val db = "local-replay-test-$id.db"
-        val local = LocalReplayBuffer(context, directory, db)
+        val executor = Executors.newSingleThreadExecutor()
+        val failExport = AtomicBoolean()
+        val exporter = ReplayClipSaver(context) { }
+        val local = LocalReplayBuffer(context, directory, db, executor) { clip, name, path ->
+            if (failExport.get()) throw IOException("Synthetic Gallery failure")
+            exporter.export(clip, name, path)
+        }
         val storageSession = StreamStorageSession(
             StreamMatch("Replay Test Home", "Replay Test Away"),
             LocalDateTime.of(2026, 12, 3, 9, 0)
@@ -69,7 +119,7 @@ class LocalReplayDeviceTest {
                 val durationMs = requireNotNull(
                     metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ).toLong()
-                assertTrue("Replay duration exceeded its packet tail: $durationMs ms", durationMs in 10_000..11_000)
+                assertEquals("Gallery replay must be exactly ten seconds", 10_000L, durationMs)
                 assertEquals("yes", metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
             } finally { metadata.release() }
             return uri
@@ -176,7 +226,7 @@ class LocalReplayDeviceTest {
                 local.clips.value.first().captureId != previousNewest
             }
             assertEquals(3, local.clips.value.size)
-            assertFalse("Fourth save did not prune oldest media", mediaExists(oldestFile))
+            assertFalse("Fourth save did not prune the oldest private replay", mediaExists(oldestFile))
             assertTrue("Saving interrupted playback", pipeline.replayPlaying.value)
             while (System.nanoTime() - startedAt < TimeUnit.MILLISECONDS.toNanos(9000)) Thread.sleep(25)
             inspectReplay.set(false)
@@ -189,9 +239,9 @@ class LocalReplayDeviceTest {
             waitFor("Fourth replay save failed", 60) { !local.state.value.saving }
             assertNull(local.state.value.error)
             verifyGallery()
-            assertFalse("Rotated replay was not removed from MediaStore", mediaExists(oldestGallery))
+            assertTrue("Rotated replay was deleted from MediaStore", mediaExists(oldestGallery))
             Thread.sleep(1200)
-            val latest = save()
+            var latest = save()
             val record = local.clips.value.first()
             val latestGallery = requireNotNull(local.lastGalleryUri.value)
             val retriever = MediaMetadataRetriever()
@@ -220,6 +270,56 @@ class LocalReplayDeviceTest {
                         android.graphics.Color.blue(color) > 180 && android.graphics.Color.red(color) < 60)
                 } finally { frame.recycle() }
             } finally { galleryMetadata.release() }
+            val blocked = CountDownLatch(1)
+            val release = CountDownLatch(1)
+            val drained = CountDownLatch(1)
+            val nextSession = StreamStorageSession(
+                StreamMatch("Different Home", "Different Away"), LocalDateTime.of(2026, 12, 4, 9, 0)
+            )
+            executor.execute { blocked.countDown(); release.await(10, TimeUnit.SECONDS) }
+            try {
+                assertTrue(blocked.await(5, TimeUnit.SECONDS))
+                val previous = local.lastGalleryUri.value
+                val previousCapture = local.clips.value.first().captureId
+                onMain {
+                    pipeline.saveLocalReplay()
+                    local.configureStorage(nextSession)
+                }
+                assertTrue(local.state.value.saving)
+                executor.execute { drained.countDown() }
+                release.countDown()
+                assertTrue(drained.await(60, TimeUnit.SECONDS))
+                assertNull(local.state.value.error)
+                val saved = requireNotNull(local.lastGalleryUri.value)
+                assertNotEquals(previous, saved)
+                galleryUris += saved
+                context.contentResolver.query(saved, arrayOf(MediaStore.Video.Media.RELATIVE_PATH),
+                    null, null, null)!!.use { cursor ->
+                    assertTrue(cursor.moveToFirst())
+                    assertEquals(storageSession.mediaPath("Replays") + "/", cursor.getString(0))
+                }
+                ReplayMetadataRepository(context, db).use { repository ->
+                    val records = repository.localCopies(storageSession.matchDirectory)
+                    assertNotEquals(previousCapture, records.first().captureId)
+                    assertEquals("file", Uri.parse(records.first().localUri).scheme)
+                    assertTrue(repository.localCopies(nextSession.matchDirectory).isEmpty())
+                }
+            } finally {
+                release.countDown()
+            }
+            local.configureStorage(storageSession)
+            waitFor("Original match library did not reopen") { local.clips.value.isNotEmpty() }
+            val previousCapture = local.clips.value.first().captureId
+            val previousGallery = requireNotNull(local.lastGalleryUri.value)
+            failExport.set(true)
+            onMain { pipeline.saveLocalReplay() }
+            waitFor("Failed export did not finish", 60) { !local.state.value.saving }
+            assertTrue(local.state.value.error?.startsWith("Replay saved locally, but Gallery export failed") == true)
+            assertNotEquals(previousCapture, local.clips.value.first().captureId)
+            assertTrue(mediaExists(Uri.parse(local.clips.value.first().localUri)))
+            assertTrue(mediaExists(previousGallery))
+            failExport.set(false)
+            latest = save()
             onMain {
                 pipeline.stopLocalReplayBuffer()
                 assertFalse(local.state.value.enabled)
@@ -230,7 +330,7 @@ class LocalReplayDeviceTest {
             onMain { pipeline.stopReplayPlayback() }
             assertFalse(pipeline.replayPlaying.value)
             assertFalse(pipeline.compositor.replayVisible)
-            assertTrue(directory.listFiles()!!.none { it.extension == "mp4" })
+            assertEquals(3, directory.listFiles()!!.count { it.extension == "mp4" })
             LocalReplayBuffer(context, directory, db).use { reopened ->
                 reopened.configureStorage(storageSession)
                 waitFor("Saved library did not survive reopening") { reopened.clips.value.size == 3 }
@@ -248,6 +348,7 @@ class LocalReplayDeviceTest {
             generating.set(false)
             producer?.join(2000)
             onMain { pipeline.dispose() }
+            exporter.close()
             local.lastGalleryUri.value?.let(galleryUris::add)
             galleryUris.forEach { runCatching { context.contentResolver.delete(it, null, null) } }
             preview.close()

@@ -22,11 +22,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.dutch_ice_hockey_streamer.HockeyTestActivity
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyCredentials
+import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyScheduleGame
 import org.junit.Assert.*
 import org.junit.Rule
@@ -36,6 +38,16 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class HockeySettingsDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<HockeyTestActivity>()
+
+    @Test fun brandingDraftSurvivesLaterDivisionLoads() {
+        val model = HockeyDiscoveryViewModel(compose.activity.application)
+        compose.setContent { MaterialTheme { HockeySettingsScreen(onBack = {}, viewModel = model) } }
+        compose.waitUntil(10_000) { model.state.value.brandingLoaded }
+        compose.onNodeWithText("Broadcaster name").performScrollTo().performTextReplacement("Unsaved draft")
+        compose.runOnIdle { model.unregisterDivision("synthetic-division") }
+        compose.waitUntil(10_000) { !model.state.value.loading }
+        compose.onNodeWithText("Broadcaster name").performScrollTo().assertTextContains("Unsaved draft")
+    }
 
     @Test fun savedCredentialsAreEditableAndKeyIsVisible() {
         var saved by mutableStateOf<HockeyCredentials?>(null)

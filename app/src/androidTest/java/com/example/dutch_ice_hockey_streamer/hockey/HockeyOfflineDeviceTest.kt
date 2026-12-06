@@ -29,6 +29,36 @@ class HockeyOfflineDeviceTest {
         JSONObject("""{"data":{"teamData":{"id":"a"},"teamRoster":[]}}""")
     )
 
+    @Test fun penaltyJerseyAndLegacyPlayerIdRoundTripSeparately() = runBlocking {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(base.cacheDir, "penalty-storage-test-${System.nanoTime()}")
+        assertTrue(directory.mkdirs())
+        val context = object : ContextWrapper(base) {
+            override fun getFilesDir(): File = directory
+        }
+        val store = HockeyGameStore(context)
+        try {
+            val game = HockeyGame("game")
+                .addPenalty("legacy", HockeySide.HOME, 2, "12345", 0)
+                .addPenalty("keypad", HockeySide.AWAY, 4, null, 0, "42")
+            store.save(game, 0)
+            val restored = requireNotNull(store.load())
+            assertEquals("12345", restored.penalties[0].playerId)
+            assertNull(restored.penalties[0].jerseyNumber)
+            assertNull(restored.penalties[1].playerId)
+            assertEquals("42", restored.penalties[1].jerseyNumber)
+            val file = File(directory, "hockey_active_game.json")
+            val legacyJson = JSONObject(file.readText())
+            legacyJson.getJSONArray("penalties").getJSONObject(0).remove("jerseyNumber")
+            file.writeText(legacyJson.toString())
+            assertEquals("12345", requireNotNull(store.load()).penalties[0].playerId)
+            assertNull(requireNotNull(store.load()).penalties[0].jerseyNumber)
+        } finally {
+            store.clear()
+            assertTrue(directory.delete())
+        }
+    }
+
     @Test fun oversizedGameStateIsRejectedWithoutDeletingPreparedSession() = runBlocking {
         val base = InstrumentationRegistry.getInstrumentation().targetContext
         val directory = File(base.cacheDir, "hockey-game-state-size-test-${System.nanoTime()}")
@@ -480,7 +510,9 @@ class HockeyOfflineDeviceTest {
             val currentPrepared = session.prepared.copy(report = newerReport)
             val currentState = HockeyDiscoveryState(prepared = currentPrepared, activeGame = restored,
                 graphic = HockeyGraphic.EVENTS)
-            val afterFailure = currentState.applyEventRefresh(currentPrepared, staleEvents)
+            val afterFailure = currentState.applyEventRefresh(currentPrepared,
+                HockeyDiscoveryResult(HockeyGameRefresh(staleEvents.value, currentPrepared.media),
+                    staleEvents.cached, staleEvents.warning))
             assertEquals(4, afterFailure.overlayPayload().getJSONArray("items").length())
             assertEquals(1, afterFailure.activeGame!!.homeScore)
             assertEquals(EVENT_REFRESH_WARNING, afterFailure.eventWarning)

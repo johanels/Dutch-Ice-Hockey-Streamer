@@ -26,8 +26,9 @@ class SetupProgressTest {
     }
 
     @Test fun recoveryIdentifiersRoundTripWithoutCredentials() {
-        val progress = SetupProgress(recovery = BroadcastRecovery("channel", "broadcast", "stream"))
+        val progress = SetupProgress(recovery = BroadcastRecovery("channel", "broadcast", "stream", "game.log"))
         assertEquals(progress, SetupProgress.fromJson(progress.toJson()))
+        assertNull(BroadcastRecovery.fromJson(JSONObject("""{"channelId":"c","broadcastId":"b","streamId":"s"}""")).gameLogName)
         assertThrows(IllegalArgumentException::class.java) { BroadcastRecovery("", "broadcast", "stream") }
     }
 

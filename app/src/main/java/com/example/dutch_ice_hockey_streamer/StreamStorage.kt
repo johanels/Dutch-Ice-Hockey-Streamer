@@ -26,10 +26,13 @@ data class StreamStorageSession(
     fun imagePath(section: String): String =
         "Pictures/$matchDirectory/$section"
 
+    fun documentPath(section: String): String =
+        "Documents/$matchDirectory/$section"
+
     fun recordingName(now: LocalDateTime = LocalDateTime.now()): String =
         "${now.format(RECORDING_FILE_FORMATTER)}.mp4"
 
-    fun logName(): String = "${startedAt.format(RECORDING_FILE_FORMATTER)}.log"
+    fun logName(): String = "${startedAt.format(RECORDING_FILE_FORMATTER)}.txt"
 
     fun replayName(now: LocalDateTime = LocalDateTime.now()): String =
         "${now.format(MEDIA_FILE_FORMATTER)}.mp4"

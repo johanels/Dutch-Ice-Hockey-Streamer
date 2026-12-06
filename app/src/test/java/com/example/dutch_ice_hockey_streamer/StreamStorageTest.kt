@@ -25,7 +25,7 @@ class StreamStorageTest {
             session.imagePath("Screenshots")
         )
         assertEquals("261203090807.mp4", session.recordingName(session.startedAt))
-        assertEquals("261203090807.log", session.logName())
+        assertEquals("261203090807.txt", session.logName())
         assertEquals("game-session.log", session.gameLogName)
         assertEquals("20261203090807.mp4", session.replayName(session.startedAt))
         assertEquals("20261203090807.png", session.screenshotName("png", session.startedAt))

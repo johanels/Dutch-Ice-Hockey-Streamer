@@ -107,7 +107,8 @@ clock-sync feedback in the rail; retain accessibility action descriptions and
 the clock synchronization behavior.
 
 Each new local save also uses `ReplayClipSaver` on the serial file worker to
-publish an exact ten-second MP4 with audio to MediaStore Movies/WhoElsStreamer.
+publish an exact ten-second MP4 with audio to the match's
+`Movies/Streams/<game>/Replays` folder.
 This trims decoder pre-roll instead of copying an oversized private input.
 Gallery copies are independent: never delete them during last-three pruning.
 Keep local capture on export failure and report the partial outcome explicitly.
@@ -278,8 +279,10 @@ Outside-game diagnostics use a separate 2 MiB application log plus one backup.
 Settings > Game logs exports copies through the document picker; those copies
 are user-owned and are not pruned.
 When a recording starts, bind its storage session to the active private game-log
-filename. Each saved recording section refreshes one `.log` copy in that
-session's `Movies/Streams/<game>/Recording` directory. Retain the binding after
+filename. Each saved recording section refreshes one `.txt` copy in that
+session's `Documents/Streams/<game>/Recording` directory; Android does not
+permit an ordinary text file in Movies via the generic MediaStore collection.
+Retain the binding after
 the game ends so a later recording stop can still publish the correct log.
 
 Capture wall time, timezone and device uptime at the event call, not when its

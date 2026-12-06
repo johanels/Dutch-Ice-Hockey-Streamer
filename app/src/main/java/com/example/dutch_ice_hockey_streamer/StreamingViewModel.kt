@@ -187,7 +187,7 @@ class StreamingViewModel @JvmOverloads constructor(
         override fun onStreamConnected() {
             youtubeRetry.cancel()
             _isReconnecting.value = false
-            if (activeConnectionTitle == "YouTube") {
+            if (youtubeConnection != null) {
                 if (resumeLogWhenConnected) {
                     Log.streamConnected()
                     resumeLogWhenConnected = false
@@ -198,7 +198,7 @@ class StreamingViewModel @JvmOverloads constructor(
             }
             _isStreamConnecting.value = false
             _isStreaming.value = true
-            _streamStatus.value = if (activeConnectionTitle == "YouTube")
+            _streamStatus.value = if (youtubeConnection != null)
                 "Connected to YouTube (check broadcast status)" else "Live: $activeConnectionTitle"
         }
 
@@ -652,11 +652,12 @@ class StreamingViewModel @JvmOverloads constructor(
             if (saved) Log.i(TAG, "Recording published to Movies file=${file.name}")
             else Log.e(TAG, "Recording publish failed file=${file.name}")
             try {
-                if (Log.publishGameToMovies(getApplication(), session)) {
-                    Log.i(TAG, "Game log published to Movies file=${session.logName()}")
+                if (Log.publishGameToDocuments(getApplication(), session)) {
+                    Log.i(TAG, "Game log published to Documents file=${session.logName()}")
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Game log publish failed file=${session.logName()}", e)
+                _messages.tryEmit("Could not save the game log to Documents; the private game log remains available.")
             }
             _messages.tryEmit(if (saved) "Recording saved to Movies" else "Could not save recording")
         }

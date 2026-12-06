@@ -1,10 +1,14 @@
 package com.example.dutch_ice_hockey_streamer.onboarding
 
 import android.app.Application
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.dutch_ice_hockey_streamer.logging.AppLog
 import com.example.dutch_ice_hockey_streamer.youtube.*
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -12,6 +16,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 data class SetupState(
     val loaded: Boolean = false,
@@ -39,6 +46,8 @@ class SetupViewModel @JvmOverloads constructor(
     private val _state = MutableStateFlow(SetupState())
     val state = _state.asStateFlow()
     private var token: String? = null
+    private var tokenExpiresAtMillis: Long? = null
+    internal var refreshBrowserToken: suspend (String) -> YouTubeOAuthTokens = ::refreshYouTubeOAuthToken
     private var previewJob: Job? = null
     private val pendingStreams = mutableMapOf<String, String>()
 
@@ -52,10 +61,12 @@ class SetupViewModel @JvmOverloads constructor(
             try {
                 val refreshToken = refreshTokens.load()
                 if (refreshToken != null) {
-                    val accessToken = refreshYouTubeOAuthToken(refreshToken)
+                    val refreshed = refreshBrowserToken(refreshToken)
+                    val accessToken = refreshed.accessToken
                     val channels = youtube.channels(accessToken)
                     if (channels.any { it.id == progress.channelId }) {
                         token = accessToken
+                        setTokenExpiry(refreshed.expiresInSeconds)
                         _state.value = _state.value.copy(
                             authorized = true,
                             channels = channels
@@ -66,6 +77,8 @@ class SetupViewModel @JvmOverloads constructor(
                         )
                     }
                 }
+            } catch (exception: CancellationException) {
+                throw exception
             } catch (exception: Exception) {
                 AppLog.w(
                     "YouTube",
@@ -152,7 +165,8 @@ class SetupViewModel @JvmOverloads constructor(
         accessToken: String?,
         loadScheduled: Boolean = false,
         authorizationMode: SetupAuthorizationMode = SetupAuthorizationMode.NATIVE,
-        refreshToken: String? = null
+        refreshToken: String? = null,
+        expiresInSeconds: Long? = null
     ) {
         _state.value = _state.value.copy(busy = false)
         if (accessToken.isNullOrBlank()) {
@@ -160,6 +174,8 @@ class SetupViewModel @JvmOverloads constructor(
             return
         }
         token = accessToken
+        tokenExpiresAtMillis = null
+        setTokenExpiry(expiresInSeconds ?: 45 * 60L)
         work {
             if (authorizationMode == SetupAuthorizationMode.BROWSER) {
                 if (refreshToken.isNullOrBlank()) {
@@ -228,11 +244,51 @@ class SetupViewModel @JvmOverloads constructor(
         onDisconnected()
     }
 
-    private fun checkedToken(): String {
+    private fun setTokenExpiry(seconds: Long) {
+        tokenExpiresAtMillis = tokenRefreshDeadline(SystemClock.elapsedRealtime(), seconds)
+    }
+
+    private suspend fun checkedToken(): String {
         if (!_state.value.authorized || _state.value.channels.none { it.id == _state.value.progress.channelId }) {
             throw YouTubeException("Reconnect and confirm the saved YouTube channel before continuing.")
         }
+        if (tokenExpiresAtMillis?.let { SystemClock.elapsedRealtime() >= it } == true) {
+            if (_state.value.progress.authorizationMode == SetupAuthorizationMode.BROWSER) {
+                val refreshToken = refreshTokens.load()
+                    ?: throw YouTubeException("Reconnect your Google account to restore authorization.")
+                val refreshed = refreshBrowserToken(refreshToken)
+                token = refreshed.accessToken
+                setTokenExpiry(refreshed.expiresInSeconds)
+            } else {
+                val refreshed = refreshNativeToken()
+                if (youtube.channels(refreshed).none { it.id == _state.value.progress.channelId }) {
+                    throw YouTubeException("Reconnect and confirm the saved YouTube channel before continuing.")
+                }
+                token = refreshed
+                setTokenExpiry(45 * 60L)
+            }
+        }
         return token ?: throw YouTubeException("Reconnect your Google account.")
+    }
+
+    private suspend fun refreshNativeToken(): String = suspendCancellableCoroutine { continuation ->
+        val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(YOUTUBE_SCOPE))).build()
+        Identity.getAuthorizationClient(getApplication()).authorize(request)
+            .addOnSuccessListener { result ->
+                if (continuation.isActive) {
+                    val accessToken = result.accessToken
+                    if (result.hasResolution() || YOUTUBE_SCOPE !in result.grantedScopes || accessToken.isNullOrBlank()) {
+                        continuation.resumeWithException(
+                            YouTubeException("YouTube authorization needs attention. Open YouTube Settings to reconnect.")
+                        )
+                    } else continuation.resume(accessToken)
+                }
+            }
+            .addOnFailureListener {
+                if (continuation.isActive) continuation.resumeWithException(
+                    YouTubeException("Could not refresh YouTube authorization. Check your connection or reconnect.")
+                )
+            }
     }
 
     fun loadBroadcasts() = work {
@@ -263,7 +319,7 @@ class SetupViewModel @JvmOverloads constructor(
         val broadcast = youtube.create(accessToken, title.trim(), privacy, _state.value.progress.madeForKids,
             description.trim(), previewBeforeLive = true)
         _state.value = _state.value.copy(broadcasts = listOf(broadcast) + _state.value.broadcasts)
-        prepareBroadcastInternal(accessToken, broadcast, thumbnail, thumbnailMime)
+        prepareBroadcastInternal(broadcast, thumbnail, thumbnailMime)
         _state.value = _state.value.copy(creationNeedsReview = false)
     }
 
@@ -276,12 +332,10 @@ class SetupViewModel @JvmOverloads constructor(
         thumbnail: ByteArray? = null,
         thumbnailMime: String? = null
     ) = work {
-        val token = checkedToken()
-        prepareBroadcastInternal(token, broadcast, thumbnail, thumbnailMime)
+        prepareBroadcastInternal(broadcast, thumbnail, thumbnailMime)
     }
 
     private suspend fun prepareBroadcastInternal(
-        token: String,
         broadcast: YouTubeBroadcast,
         thumbnail: ByteArray? = null,
         thumbnailMime: String? = null
@@ -289,21 +343,21 @@ class SetupViewModel @JvmOverloads constructor(
         _state.value = _state.value.copy(broadcast = null, destination = null,
             operationMessage = "Preparing the YouTube private preview...")
         // Re-read before confirmation: visibility/binding may have changed in YouTube Studio.
-        val fresh = youtube.preparePreview(token, broadcast.id)
+        val fresh = youtube.preparePreview(checkedToken(), broadcast.id)
         if (fresh.lifecycleStatus !in listOf("created", "ready", "testing")) {
             throw YouTubeException("This broadcast is no longer upcoming. Refresh and choose another.")
         }
         _state.value = _state.value.copy(operationMessage = "Setting up the video stream...")
         val streamId = fresh.streamId.ifBlank {
-            pendingStreams[fresh.id] ?: youtube.createStream(token).also { pendingStreams[fresh.id] = it }
+            pendingStreams[fresh.id] ?: youtube.createStream(checkedToken()).also { pendingStreams[fresh.id] = it }
         }
-        if (fresh.streamId.isBlank()) youtube.bind(token, fresh.id, streamId)
+        if (fresh.streamId.isBlank()) youtube.bind(checkedToken(), fresh.id, streamId)
         if (thumbnail != null) {
             _state.value = _state.value.copy(operationMessage = "Uploading your thumbnail...")
-            youtube.setThumbnail(token, fresh.id, thumbnail, checkNotNull(thumbnailMime))
+            youtube.setThumbnail(checkedToken(), fresh.id, thumbnail, checkNotNull(thumbnailMime))
         }
         _state.value = _state.value.copy(operationMessage = "Getting the secure stream connection...")
-        val destination = youtube.destination(token, streamId)
+        val destination = youtube.destination(checkedToken(), streamId)
         _state.value = _state.value.copy(broadcast = fresh.copy(streamId = streamId), destination = destination)
     }
 
@@ -312,7 +366,8 @@ class SetupViewModel @JvmOverloads constructor(
         val destination = _state.value.destination ?: return@work
         _state.value = _state.value.copy(operationMessage = "Starting video transmission...")
         persist(_state.value.progress.copy(recovery =
-            BroadcastRecovery(_state.value.progress.channelId, broadcast.id, broadcast.streamId)))
+            BroadcastRecovery(_state.value.progress.channelId, broadcast.id, broadcast.streamId,
+                AppLog.currentActiveGameLogName())))
         _state.value = _state.value.copy(activeBroadcast = broadcast, liveRequested = false, previewReady = false,
             broadcast = null, destination = null)
         onActivated(destination)
@@ -342,12 +397,12 @@ class SetupViewModel @JvmOverloads constructor(
         val live = when (fresh.lifecycleStatus) {
             "live" -> true
             "ready", "created", "testing" -> {
-                fresh = youtube.preparePreview(accessToken, fresh.id)
+                fresh = youtube.preparePreview(checkedToken(), fresh.id)
                 false
             }
             else -> throw YouTubeException("The saved broadcast cannot be resumed (${fresh.lifecycleStatus.ifBlank { "unknown status" }}). Check YouTube Studio.")
         }
-        val destination = youtube.destination(accessToken, recovery.streamId)
+        val destination = youtube.destination(checkedToken(), recovery.streamId)
         if (start(destination, live)) {
             _state.value = _state.value.copy(activeBroadcast = fresh, liveRequested = live,
                 previewReady = false)
@@ -371,10 +426,10 @@ class SetupViewModel @JvmOverloads constructor(
         val broadcast = _state.value.activeBroadcast ?: return@work
         if (_state.value.liveRequested) return@work
         previewJob = currentCoroutineContext()[Job]
-        val accessToken = checkedToken()
         _state.value = _state.value.copy(previewReady = false)
         var testingRequested = false
         repeat(30) {
+            val accessToken = checkedToken()
             val fresh = youtube.broadcast(accessToken, broadcast.id)
             if (fresh.streamId != broadcast.streamId) {
                 throw YouTubeException("The broadcast's stream binding changed. Check YouTube Studio.")
@@ -415,7 +470,7 @@ class SetupViewModel @JvmOverloads constructor(
         startRecording()?.let { throw YouTubeException("Cannot go live: $it") }
         _state.value = _state.value.copy(liveRequested = true)
         try {
-            youtube.transition(accessToken, broadcast.id, broadcast.streamId, YouTubeTransition.LIVE)
+            youtube.transition(checkedToken(), broadcast.id, broadcast.streamId, YouTubeTransition.LIVE)
             onLiveRequested()
         } catch (e: YouTubeException) {
             throw YouTubeException("${e.message} Recording continues. Check YouTube Studio before retrying: the broadcast may already be live.")
@@ -428,7 +483,12 @@ class SetupViewModel @JvmOverloads constructor(
         val accessToken = checkedToken()
         youtube.transition(accessToken, broadcast.id, broadcast.streamId, YouTubeTransition.COMPLETE)
         try {
-            youtube.updateDescription(accessToken, broadcast, AppLog.streamEventTimings())
+            val gameLogName = _state.value.progress.recovery?.gameLogName
+            if (gameLogName != null) {
+                youtube.updateDescription(checkedToken(), broadcast, AppLog.streamEventTimings(gameLogName))
+            } else {
+                AppLog.w("YouTube", "No game log is associated with this broadcast; description was not changed")
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

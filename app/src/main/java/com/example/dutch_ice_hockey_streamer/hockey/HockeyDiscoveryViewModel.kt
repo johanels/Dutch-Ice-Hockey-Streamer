@@ -37,6 +37,7 @@ data class HockeyDiscoveryState(
     val graphic: HockeyGraphic? = null,
     val branding: HockeyBranding = HockeyBranding(),
     val brandingLoading: Boolean = false,
+    val brandingLoaded: Boolean = false,
     val level: Int = 0,
     val loaded: Boolean = false,
     val status: String? = null,
@@ -226,7 +227,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 AppLog.e("Hockey", "Could not restore branding", e)
                 status = "Could not restore hockey branding settings."
             }
-            _state.update { it.copy(loading = false, status = status) }
+            _state.update { it.copy(loading = false, brandingLoaded = true, status = status) }
         }
     }
 
@@ -623,10 +624,10 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         persist()
     }
 
-    fun addPenalty(side: HockeySide, minutes: Int, playerId: String? = null) {
+    fun addPenalty(side: HockeySide, minutes: Int, jerseyNumber: String? = null) {
         val id = java.util.UUID.randomUUID().toString()
-        updateGame("Penalty added id=$id side=$side minutes=$minutes playerId=$playerId") {
-            it.addPenalty(id, side, minutes, playerId, SystemClock.elapsedRealtime())
+        updateGame("Penalty added id=$id side=$side minutes=$minutes jerseyNumber=$jerseyNumber") {
+            it.addPenalty(id, side, minutes, null, SystemClock.elapsedRealtime(), jerseyNumber)
         }
     }
 

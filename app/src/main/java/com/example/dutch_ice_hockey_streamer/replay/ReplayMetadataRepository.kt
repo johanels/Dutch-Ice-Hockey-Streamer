@@ -170,6 +170,14 @@ class ReplayMetadataRepository(
             buildList { while (cursor.moveToNext()) add(readRecord(cursor)) }
         }
 
+    fun localUris(): List<String> =
+        helper.readableDatabase.rawQuery(
+            "SELECT local_uri FROM replay_copies WHERE location = ? AND local_uri IS NOT NULL",
+            arrayOf(ReplayLocation.THIS_DEVICE.name)
+        ).use { cursor ->
+            buildList { while (cursor.moveToNext()) add(cursor.getString(0)) }
+        }
+
     fun removeLocalCopy(captureId: String, locationId: String) {
         helper.writableDatabase.delete(
             "replay_copies", "capture_id = ? AND location = ? AND location_id = ?",

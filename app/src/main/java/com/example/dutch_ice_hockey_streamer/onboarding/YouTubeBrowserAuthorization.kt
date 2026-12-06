@@ -11,6 +11,7 @@ import com.example.dutch_ice_hockey_streamer.MainActivity
 import com.example.dutch_ice_hockey_streamer.logging.AppLog
 import com.example.dutch_ice_hockey_streamer.youtube.YOUTUBE_SCOPE
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.FormBody
@@ -60,28 +61,33 @@ fun rememberBrowserYouTubeAuthorization(model: SetupViewModel): () -> Unit {
                                 soTimeout = 120_000
                             }
                         }
-                        val redirect = "http://$LOOPBACK_HOST:${server.localPort}/"
-                        val authorizationUri = Uri.parse(GOOGLE_AUTH_ENDPOINT).buildUpon()
-                            .appendQueryParameter("client_id", clientId)
-                            .appendQueryParameter("redirect_uri", redirect)
-                            .appendQueryParameter("response_type", "code")
-                            .appendQueryParameter("scope", YOUTUBE_SCOPE)
-                            .appendQueryParameter("state", state)
-                            .appendQueryParameter("code_challenge", pkceChallenge(verifier))
-                            .appendQueryParameter("code_challenge_method", "S256")
-                            .appendQueryParameter("access_type", "offline")
-                            .appendQueryParameter("prompt", "select_account consent")
-                            .build()
-                        context.startActivity(Intent(Intent.ACTION_VIEW, authorizationUri))
-                        val code = awaitOAuthCode(server, state)
-                        AppLog.i("YouTube", "Browser authorization callback accepted; exchanging code")
-                        val tokens = exchangeOAuthCode(clientId, clientSecret, redirect, code, verifier)
+                        val tokens = server.use {
+                            val redirect = "http://$LOOPBACK_HOST:${server.localPort}/"
+                            val authorizationUri = Uri.parse(GOOGLE_AUTH_ENDPOINT).buildUpon()
+                                .appendQueryParameter("client_id", clientId)
+                                .appendQueryParameter("redirect_uri", redirect)
+                                .appendQueryParameter("response_type", "code")
+                                .appendQueryParameter("scope", YOUTUBE_SCOPE)
+                                .appendQueryParameter("state", state)
+                                .appendQueryParameter("code_challenge", pkceChallenge(verifier))
+                                .appendQueryParameter("code_challenge_method", "S256")
+                                .appendQueryParameter("access_type", "offline")
+                                .appendQueryParameter("prompt", "select_account consent")
+                                .build()
+                            context.startActivity(Intent(Intent.ACTION_VIEW, authorizationUri))
+                            val code = awaitOAuthCode(server, state)
+                            AppLog.i("YouTube", "Browser authorization callback accepted; exchanging code")
+                            exchangeOAuthCode(clientId, clientSecret, redirect, code, verifier)
+                        }
                         model.authorized(
                             tokens.accessToken,
                             authorizationMode = SetupAuthorizationMode.BROWSER,
-                            refreshToken = tokens.refreshToken
+                            refreshToken = tokens.refreshToken,
+                            expiresInSeconds = tokens.expiresInSeconds
                         )
                         bringAppToFront(context)
+                    } catch (exception: CancellationException) {
+                        throw exception
                     } catch (exception: SocketTimeoutException) {
                         AppLog.w("YouTube", "Browser authorization timed out")
                         model.browserAuthorizationFailed()
@@ -105,10 +111,11 @@ fun rememberBrowserYouTubeAuthorization(model: SetupViewModel): () -> Unit {
     }
 }
 
-private suspend fun awaitOAuthCode(server: ServerSocket, expectedState: String): String =
+internal suspend fun awaitOAuthCode(server: ServerSocket, expectedState: String, readTimeoutMillis: Int = 20_000): String =
     withContext(Dispatchers.IO) {
         server.use { listener ->
             listener.accept().use { socket ->
+                socket.soTimeout = readTimeoutMillis
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream()))
                 val requestLine = reader.readLine().orEmpty()
                 require(requestLine.startsWith("GET /") && requestLine.contains(" HTTP/")) {
@@ -168,7 +175,8 @@ private suspend fun exchangeOAuthCode(
                 }
                 return@withContext YouTubeOAuthTokens(
                     json.getString("access_token"),
-                    json.optString("refresh_token").takeIf(String::isNotBlank)
+                    json.optString("refresh_token").takeIf(String::isNotBlank),
+                    json.getLong("expires_in").also { require(it > 0) }
                 )
             }
         } catch (exception: UnknownHostException) {
@@ -179,7 +187,7 @@ private suspend fun exchangeOAuthCode(
     throw lastDnsError ?: UnknownHostException(GOOGLE_TOKEN_ENDPOINT)
 }
 
-internal suspend fun refreshYouTubeOAuthToken(refreshToken: String): String =
+internal suspend fun refreshYouTubeOAuthToken(refreshToken: String): YouTubeOAuthTokens =
     withContext(Dispatchers.IO) {
         val body = FormBody.Builder()
             .add("client_id", BuildConfig.YOUTUBE_OAUTH_CLIENT_ID)
@@ -197,13 +205,18 @@ internal suspend fun refreshYouTubeOAuthToken(refreshToken: String): String =
             if (!response.isSuccessful || !json.has("access_token")) {
                 throw OAuthExchangeException(json.optString("error").ifBlank { "http_${response.code}" })
             }
-            json.getString("access_token")
+            YouTubeOAuthTokens(
+                json.getString("access_token"),
+                null,
+                json.getLong("expires_in").also { require(it > 0) }
+            )
         }
     }
 
-private data class YouTubeOAuthTokens(
+internal data class YouTubeOAuthTokens(
     val accessToken: String,
-    val refreshToken: String?
+    val refreshToken: String?,
+    val expiresInSeconds: Long
 )
 
 private class OAuthExchangeException(val reason: String) : IllegalStateException()

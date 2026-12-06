@@ -22,6 +22,18 @@ import java.time.LocalDateTime
 
 private const val CLOCK_TAG = "ClockSync"
 
+internal fun startOptionalReplayForRecording(
+    shouldStart: Boolean,
+    start: () -> String?,
+    report: (String) -> Unit
+): Boolean {
+    if (!shouldStart) return false
+    val error = start()
+    if (error == null) return true
+    report("Recording started, but local replay could not start: $error")
+    return false
+}
+
 data class StreamMetrics(
     val deliveredFps: Int? = null,
     val encodedBitrateEstimateBps: Int? = null,
@@ -157,24 +169,19 @@ class LiveStreamController(
             streamMatch,
             gameLogName = Log.currentActiveGameLogName()
         )
-        val startedReplay = !localReplayState.value.enabled
+        val shouldStartReplay = !localReplayState.value.enabled
         pipeline.configureLocalReplayStorage(session)
-        if (startedReplay) {
-            pipeline.startLocalReplayBuffer()?.let {
-                resumeMonitorIfIdle()
-                return "Could not start replay buffer: $it"
-            }
-        }
         val file = newRecordingFile(session)
         val error = pipeline.startRecording(file.absolutePath)
         if (error != null) {
             recordingSessions.remove(file.absolutePath)
             file.delete()
-            if (startedReplay) pipeline.stopLocalReplayBuffer()
             resumeMonitorIfIdle()
         } else {
             recordingSession = session
-            replayStartedWithRecording = startedReplay
+            replayStartedWithRecording = startOptionalReplayForRecording(
+                shouldStartReplay, pipeline::startLocalReplayBuffer, listener::onReplayError
+            )
         }
         return error
     }

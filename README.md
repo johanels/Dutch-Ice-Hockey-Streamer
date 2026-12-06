@@ -53,6 +53,12 @@ This requires Android Studio or the Android SDK, with a compatible JDK and an An
 6. If the YouTube connection drops, the app keeps recording and retries while it remains open, with delays up to 30 seconds. YouTube may end a broadcast during a long interruption; verify its status in Studio. After an unexpected app closure, **Start stream** offers to resume the saved broadcast. The app checks its channel, lifecycle and stream binding, then starts a new recording if it is still live. The interrupted recording may be incomplete or unplayable. If Google requires consent, reconnect through YouTube Settings.
 7. Tap the stop-stream control, then **Stop** in the small centered **Cancel / Stop** dialog to request completion on YouTube. **Cancel** leaves the stream and recording running. After completion, meaningful hockey events recorded with stream timestamps are appended to the existing description and local video/recording stop. The 5,000-character YouTube limit is enforced; excess events remain in the durable game log. If YouTube cannot be reached, an option stops locally but does not end the broadcast on YouTube; end it in Studio. Forgetting a saved broadcast only clears local recovery information; it does not end it on YouTube.
 
+Recording can continue if the optional replay encoders are unavailable; the app
+reports the replay failure separately. The three replay buttons rotate through the
+latest saved entries without deleting previously saved Gallery videos. New Gallery
+exports contain the selected ten seconds; if an export fails, the local replay is
+kept and the app reports the failure.
+
 With a hockey game prepared/selected, new broadcasts prefill an editable
 `🏒Home Team vs Away Team🏒` title and description with teams, available competition,
 scheduled local time/timezone, venue, and broadcaster. Review before creating.
@@ -80,6 +86,11 @@ The app developer needs a Google Cloud project with **YouTube Data API v3** enab
 
 Interactive authorization uses Google's browser OAuth page with PKCE, a random localhost callback, and the Desktop OAuth client, matching OBS Studio's installed-app model. Desktop-client secrets cannot be confidential once distributed in an APK, but the source keeps them in ignored local build configuration rather than version control. Access tokens and fetched stream keys stay in memory; the refresh token is encrypted with Android Keystore in no-backup storage so an existing connection can be restored after restart. Saved channel metadata and setup progress also use no-backup storage. Google processes authorization and API requests. **Settings → YouTube** can change the destination or forget the local channel, which also removes the stored refresh token; revoke Google's grant separately at [Google Account connections](https://myaccount.google.com/connections).
 
+The app refreshes browser access tokens before they expire and attempts silent
+native reauthorization when needed. If refresh fails, reconnect in YouTube Settings.
+Broadcasts resumed from older versions without a saved game-log association leave
+the YouTube description unchanged rather than using another game's events.
+
 Authorization failures do not include account details or raw provider messages. Status 10 from silent native refresh indicates a developer configuration problem. A cancelled or timed-out desktop-browser authorization is reported without exposing provider payloads. Setup and YouTube screens keep content clear of system bars and the keyboard.
 
 Confirm the single channel returned by Google for the selected OAuth identity. Like OBS, the app calls `channels.list(mine=true)`; it does not receive an account-wide list of every YouTube channel. Choose the account/Brand Account identity in Google's page. A user delegated only under **YouTube Studio → Permissions** can go live in Studio but is not a selectable API identity, so Google proceeds directly to consent for that user's own channel. If the wanted channel remains missing, authorize with an owner/Brand Account login or use manual RTMP. Live streaming must be enabled for the channel (initial activation may take up to 24 hours). H.264 is required by this integration. Broadcast creation and stream binding change YouTube resources; after a failed request, check Studio before retrying to avoid duplicate broadcasts. Created resources remain on YouTube if setup is abandoned.
@@ -100,8 +111,9 @@ graphics, streaming/recording/replay/music actions, and application diagnostics
 and errors. Backend event changes are logged when observed; their timestamps
 are refresh/observation times, not the exact wall-clock times of those events.
 When a recording or recording section is saved, the detailed game log is also
-saved or refreshed as a `.log` text file in the same
-`Movies/Streams/<date> - <home> vs <away>/Recording` folder.
+saved or refreshed as a `.txt` text file in
+`Documents/Streams/<date> - <home> vs <away>/Recording`. Android does not
+permit ordinary text files to be created in the corresponding Movies folder.
 Entries during a connected stream also include `stream=HH:MM:SS`.
 For manual RTMP this starts at each successful connection. For a managed YouTube
 broadcast it starts when YouTube accepts the live-transition request, which is

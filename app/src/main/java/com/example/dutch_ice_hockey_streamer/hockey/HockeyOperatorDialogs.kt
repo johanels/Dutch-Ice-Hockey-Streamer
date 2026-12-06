@@ -234,7 +234,7 @@ internal fun PenaltyDialog(
                                     val remaining = penalty.remainingMillis(game.elapsedMillis)
                                     val penaltyRoster =
                                         if (penalty.side == HockeySide.HOME) homeRoster else awayRoster
-                                    val number = penaltyJerseyNumber(penalty.playerId, penaltyRoster)
+                                    val number = penalty.jerseyNumber ?: penaltyJerseyNumber(penalty.playerId, penaltyRoster)
                                         .ifBlank { "—" }
                                     val detail =
                                         "${penalty.side} · #$number · ${formatGameClock(remaining)}"
@@ -343,9 +343,8 @@ internal fun penaltyJerseyNumber(
     roster: List<Pair<String, String>>
 ): String {
     if (playerId == null) return ""
-    if (playerId.all(Char::isDigit)) return playerId
     return roster.firstOrNull { it.first == playerId }?.second
-        ?.substringAfterLast('#')?.trim().orEmpty()
+        ?.substringAfterLast('#', "")?.trim().orEmpty()
 }
 
 internal fun penaltyPlayerLabel(playerId: String?, roster: List<Pair<String, String>>): String =

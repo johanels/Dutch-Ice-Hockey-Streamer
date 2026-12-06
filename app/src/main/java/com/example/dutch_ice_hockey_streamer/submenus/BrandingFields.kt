@@ -37,11 +37,11 @@ fun BrandingFields(model: HockeyDiscoveryViewModel, onSaved: () -> Unit = {}) {
         singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(scoreboard, { scoreboard = it.take(60) }, label = { Text("Scoreboard text") },
         singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedButton(enabled = !state.brandingLoading, onClick = { picker.launch(arrayOf("image/*")) }) {
+    OutlinedButton(enabled = !state.loading && !state.brandingLoading, onClick = { picker.launch(arrayOf("image/*")) }) {
         Text(if (state.branding.broadcasterLogoDataUrl.isBlank()) "Choose broadcaster logo" else "Replace broadcaster logo")
     }
     if (state.branding.broadcasterLogoDataUrl.isNotBlank()) {
-        OutlinedButton(enabled = !state.brandingLoading, onClick = model::removeBrandLogo) { Text("Remove logo") }
+        OutlinedButton(enabled = !state.loading && !state.brandingLoading, onClick = model::removeBrandLogo) { Text("Remove logo") }
         val logo = rememberBroadcasterLogo(state.branding.broadcasterLogoDataUrl)
         logo?.let { Image(it, "Broadcaster logo", Modifier.size(96.dp), contentScale = ContentScale.Fit) }
         if (logo == null) Text("Saved logo could not be displayed. Replace or remove it.", color = MaterialTheme.colorScheme.error)

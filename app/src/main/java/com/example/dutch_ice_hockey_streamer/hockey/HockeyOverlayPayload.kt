@@ -28,7 +28,7 @@ fun HockeyDiscoveryState.overlayPayload(includeBrandLogo: Boolean = false): JSON
         val remainingSeconds = (penalty.remainingMillis(elapsed) + 999) / 1000
         penalties.put(JSONObject()
             .put("side", penalty.side.name)
-            .put("jerseyNumber", penaltyJerseyNumber(
+            .put("jerseyNumber", penalty.jerseyNumber ?: penaltyJerseyNumber(
                 penalty.playerId,
                 penaltyRoster(if (penalty.side == HockeySide.HOME) prepared.homeTeam else prepared.awayTeam)
             ))

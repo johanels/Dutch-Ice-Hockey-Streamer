@@ -37,7 +37,19 @@ class GameLogStoreTest {
         assertEquals(listOf(
             "00:01:05 Goal scored; score=1-0",
             "00:02:03 Penalty added"
-        ), logs.streamEvents())
+        ), logs.streamEvents(requireNotNull(logs.activeFile()).name))
+    }
+
+    @Test fun eventsUseTheSelectedCompletedGameRatherThanTheActiveGame() {
+        val logs = store(temporary.newFolder())
+        logs.beginGame("first", "First", 1)
+        val first = requireNotNull(logs.activeFile()).name
+        logs.write("INFO", "GameEvent", "First goal", 2, 1_000)
+        logs.endGame(3)
+        assertEquals(listOf("00:00:01 First goal"), logs.streamEvents(first))
+        logs.beginGame("second", "Second", 4)
+        logs.write("INFO", "GameEvent", "Second goal", 5, 2_000)
+        assertEquals(listOf("00:00:01 First goal"), logs.streamEvents(first))
     }
 
     @Test fun queuedWritesUseCapturedClockAndZoneNotWorkerClock() {

@@ -10,12 +10,14 @@ data class HockeyPenalty(
     val durationMillis: Long,
     val startedAtMillis: Long,
     val playerId: String? = null,
-    val removed: Boolean = false
+    val removed: Boolean = false,
+    val jerseyNumber: String? = null
 ) {
     init {
         require(id.isNotBlank())
         require(durationMillis in listOf(120_000L, 240_000L, 300_000L))
         require(startedAtMillis >= 0)
+        require(jerseyNumber == null || (jerseyNumber.length in 1..3 && jerseyNumber.all(Char::isDigit)))
     }
 
     fun remainingMillis(elapsedMillis: Long): Long =
@@ -100,13 +102,14 @@ data class HockeyGame(
         side: HockeySide,
         minutes: Int,
         playerId: String?,
-        nowMillis: Long
+        nowMillis: Long,
+        jerseyNumber: String? = null
     ): HockeyGame {
         require(id.isNotBlank() && penalties.none { it.id == id })
         require(minutes in listOf(2, 4, 5))
         val current = at(nowMillis)
         return current.copy(penalties = current.penalties + HockeyPenalty(
-            id, side, minutes * 60_000L, current.elapsedMillis, playerId
+            id, side, minutes * 60_000L, current.elapsedMillis, playerId, jerseyNumber = jerseyNumber
         ))
     }
 

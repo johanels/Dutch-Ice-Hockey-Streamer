@@ -2,6 +2,7 @@ package com.example.dutch_ice_hockey_streamer.logging
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.MediaStore
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
@@ -10,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.example.dutch_ice_hockey_streamer.HockeyTestActivity
+import com.example.dutch_ice_hockey_streamer.StreamMatch
+import com.example.dutch_ice_hockey_streamer.StreamStorageSession
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Rule
@@ -17,10 +20,40 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.UUID
+import java.time.LocalDateTime
 
 @RunWith(AndroidJUnit4::class)
 class GameLogsDeviceTest {
     @get:Rule val compose = createAndroidComposeRule<HockeyTestActivity>()
+
+    @Test fun repeatedRecordingPublicationRefreshesTheSameMediaStoreLog() = runBlocking {
+        val application = compose.activity.application
+        val id = UUID.randomUUID().toString()
+        val resolver = application.contentResolver
+        val collection = MediaStore.Files.getContentUri("external")
+        AppLog.beginGame(id, "Synthetic publication test")
+        val session = StreamStorageSession(
+            StreamMatch("Test $id", "Away"), LocalDateTime.now(), AppLog.currentActiveGameLogName()
+        )
+        val path = session.documentPath("Recording") + "/"
+        val selection = "${MediaStore.Files.FileColumns.DISPLAY_NAME}=? AND ${MediaStore.Files.FileColumns.RELATIVE_PATH}=?"
+        val args = arrayOf(session.logName(), path)
+        try {
+            assertTrue(AppLog.publishGameToDocuments(application, session))
+            AppLog.gameEvent("Synthetic second recording")
+            assertTrue(AppLog.publishGameToDocuments(application, session))
+            resolver.query(collection, arrayOf(MediaStore.Files.FileColumns._ID), selection, args, null)!!.use { cursor ->
+                assertEquals(1, cursor.count)
+                assertTrue(cursor.moveToFirst())
+                val uri = Uri.withAppendedPath(collection, cursor.getLong(0).toString())
+                assertTrue(resolver.openInputStream(uri)!!.bufferedReader().use { it.readText() }
+                    .contains("Synthetic second recording"))
+            }
+        } finally {
+            AppLog.endGame("Synthetic publication test ended")
+            resolver.delete(collection, selection, args)
+        }
+    }
 
     @Test fun durableGameLogsResumeAndRetainOnlyTenOnAndroidStorage() {
         val root = File(compose.activity.cacheDir, "game-logs-test-${UUID.randomUUID()}")

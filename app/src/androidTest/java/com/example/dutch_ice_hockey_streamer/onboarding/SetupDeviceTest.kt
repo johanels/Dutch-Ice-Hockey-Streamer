@@ -188,6 +188,42 @@ class SetupDeviceTest {
         assertFalse(model.state.value.progress.useYouTube)
     }
 
+    @Test fun expiringBrowserTokenRefreshesBeforeLoadingBroadcasts() = runBlocking {
+        val requests = java.util.Collections.synchronizedList(mutableListOf<Request>())
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val body = if (request.url.pathSegments.last() == "channels")
+                """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+            else """{"items":[]}"""
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(body.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        var refreshCount = 0
+        model.refreshBrowserToken = {
+            assertEquals("synthetic-refresh-token", it)
+            refreshCount++
+            YouTubeOAuthTokens("synthetic-refreshed-access", null, 3600)
+        }
+        try {
+            compose.runOnUiThread {
+                model.authorized("synthetic-expiring-access", authorizationMode = SetupAuthorizationMode.BROWSER,
+                    refreshToken = "synthetic-refresh-token", expiresInSeconds = 1)
+            }
+            withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+            compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
+            withTimeout(5_000) { model.state.first { it.progress.useYouTube && !it.busy } }
+            compose.runOnUiThread { model.loadBroadcasts() }
+            withTimeout(5_000) { model.state.first { !it.busy } }
+            assertEquals(1, refreshCount)
+            assertEquals("Bearer synthetic-refreshed-access", requests.last().header("Authorization"))
+        } finally {
+            compose.runOnUiThread { model.disconnect {} }
+            withTimeout(5_000) { model.state.first { !it.busy } }
+        }
+    }
+
     @Test fun failedBindingReusesPendingStreamAndNeverTransitionsLive() = runBlocking {
         val requests = mutableListOf<Request>()
         var bindingAttempts = 0

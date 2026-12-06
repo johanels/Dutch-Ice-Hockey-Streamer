@@ -7,12 +7,19 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 
-data class BroadcastRecovery(val channelId: String, val broadcastId: String, val streamId: String) {
+data class BroadcastRecovery(
+    val channelId: String,
+    val broadcastId: String,
+    val streamId: String,
+    val gameLogName: String? = null
+) {
     init { require(channelId.isNotBlank() && broadcastId.isNotBlank() && streamId.isNotBlank()) }
-    fun toJson() = JSONObject().put("channelId", channelId).put("broadcastId", broadcastId).put("streamId", streamId)
+    fun toJson() = JSONObject().put("channelId", channelId).put("broadcastId", broadcastId)
+        .put("streamId", streamId).put("gameLogName", gameLogName ?: JSONObject.NULL)
     companion object {
         fun fromJson(json: JSONObject) = BroadcastRecovery(
-            json.getString("channelId"), json.getString("broadcastId"), json.getString("streamId"))
+            json.getString("channelId"), json.getString("broadcastId"), json.getString("streamId"),
+            json.optString("gameLogName").takeUnless { it.isBlank() || it == "null" })
     }
 }
 
