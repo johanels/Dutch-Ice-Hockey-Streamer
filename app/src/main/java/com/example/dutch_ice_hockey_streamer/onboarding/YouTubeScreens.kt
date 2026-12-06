@@ -1,5 +1,9 @@
 package com.example.dutch_ice_hockey_streamer.onboarding
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -31,6 +35,54 @@ import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
 
 @Composable
+fun rememberYouTubeAuthorization(model: SetupViewModel): () -> Unit {
+    val context = LocalContext.current
+    val client = remember(context) { Identity.getAuthorizationClient(context) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        val cancelled = result.resultCode != Activity.RESULT_OK
+        if (result.data == null) {
+            model.authorizationFailed(cancelled = cancelled)
+        } else {
+            try {
+                val authorization = client.getAuthorizationResultFromIntent(result.data)
+                if (cancelled) model.authorizationFailed(cancelled = true)
+                else if (YOUTUBE_SCOPE !in authorization.grantedScopes) model.authorizationFailed()
+                else model.authorized(authorization.accessToken)
+            } catch (e: ApiException) {
+                model.authorizationFailed(cancelled = cancelled, statusCode = e.statusCode)
+            }
+        }
+    }
+    return {
+        if (!model.state.value.busy) {
+            model.authorizationStarted()
+            val request = AuthorizationRequest.builder()
+                .setRequestedScopes(listOf(Scope(YOUTUBE_SCOPE)))
+                .setPrompt(AuthorizationRequest.Prompt.SELECT_ACCOUNT)
+                .build()
+            client.authorize(request).addOnSuccessListener { result ->
+                if (result.hasResolution()) {
+                    val intent = result.pendingIntent
+                    if (intent == null) model.authorizationFailed()
+                    else {
+                        try {
+                            launcher.launch(IntentSenderRequest.Builder(intent).build())
+                        } catch (e: android.content.ActivityNotFoundException) {
+                            model.authorizationFailed()
+                        } catch (e: android.content.IntentSender.SendIntentException) {
+                            model.authorizationFailed()
+                        }
+                    }
+                } else if (YOUTUBE_SCOPE !in result.grantedScopes) model.authorizationFailed()
+                else model.authorized(result.accessToken)
+            }.addOnFailureListener { error ->
+                model.authorizationFailed(statusCode = (error as? ApiException)?.statusCode)
+            }
+        }
+    }
+}
+
+@Composable
 fun rememberSilentYouTubeAuthorization(model: SetupViewModel, loadScheduled: Boolean = true): () -> Unit {
     val context = LocalContext.current
     val client = remember(context) { Identity.getAuthorizationClient(context) }
@@ -39,7 +91,7 @@ fun rememberSilentYouTubeAuthorization(model: SetupViewModel, loadScheduled: Boo
         if (state.authorized) {
             Unit
         } else if (state.progress.authorizationMode == SetupAuthorizationMode.BROWSER) {
-            model.silentBrowserAuthorizationNeedsSettings()
+            model.silentAuthorizationNeedsSettings()
         } else if (!state.busy) {
             model.authorizationStarted()
             val request = AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(YOUTUBE_SCOPE))).build()
@@ -47,7 +99,7 @@ fun rememberSilentYouTubeAuthorization(model: SetupViewModel, loadScheduled: Boo
                 if (result.hasResolution() || YOUTUBE_SCOPE !in result.grantedScopes || result.accessToken.isNullOrBlank()) {
                     model.silentAuthorizationNeedsSettings()
                 } else {
-                    model.authorized(result.accessToken, loadScheduled = loadScheduled)
+                    model.authorized(result.accessToken, loadScheduled = loadScheduled, requireSavedChannel = true)
                 }
             }.addOnFailureListener {
                 model.silentAuthorizationNeedsSettings()
@@ -245,7 +297,8 @@ fun YouTubeBroadcastScreen(
                     "Choose a channel belonging to the authorized Google or Brand Account. A " +
                         "channel-permissions Editor or Manager can use YouTube Studio but cannot " +
                         "manage the channel through YouTube APIs. Reconnect as the owner identity " +
-                        "or use manual RTMP."
+                        "or use manual RTMP. Android authorization may not offer every Brand Account; " +
+                            "verify the returned channel before continuing."
                 )
                 state.channels.forEach { channel ->
                     OutlinedButton(enabled = !state.busy, onClick = {

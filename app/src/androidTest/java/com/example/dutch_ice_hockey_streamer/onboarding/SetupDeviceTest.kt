@@ -79,7 +79,8 @@ class SetupDeviceTest {
             val factory = object : ViewModelProvider.Factory {
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     return modelClass.cast(SetupViewModel(
-                        instrumentation.targetContext.applicationContext as Application, SetupStore(context), api
+                        instrumentation.targetContext.applicationContext as Application, SetupStore(context), api,
+                        YouTubeRefreshTokenStore(context)
                     ))!!
                 }
             }
@@ -314,7 +315,7 @@ class SetupDeviceTest {
         compose.onNodeWithText("Choose league").assertExists()
     }
 
-    @Test fun expiringBrowserTokenRefreshesBeforeLoadingBroadcasts() = runBlocking {
+    @Test fun expiringNativeTokenRefreshesBeforeLoadingBroadcasts() = runBlocking {
         val requests = java.util.Collections.synchronizedList(mutableListOf<Request>())
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
@@ -327,15 +328,13 @@ class SetupDeviceTest {
         }.build())
         val model = model(api)
         var refreshCount = 0
-        model.refreshBrowserToken = {
-            assertEquals("synthetic-refresh-token", it)
+        model.nativeTokenRefresher = {
             refreshCount++
-            YouTubeOAuthTokens("synthetic-refreshed-access", null, 3600)
+            "synthetic-refreshed-access"
         }
         try {
             compose.runOnUiThread {
-                model.authorized("synthetic-expiring-access", authorizationMode = SetupAuthorizationMode.BROWSER,
-                    refreshToken = "synthetic-refresh-token", expiresInSeconds = 1)
+                model.authorized("synthetic-expiring-access", expiresInSeconds = 1)
             }
             withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
             compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
@@ -348,6 +347,72 @@ class SetupDeviceTest {
             compose.runOnUiThread { model.disconnect {} }
             withTimeout(5_000) { model.state.first { !it.busy } }
         }
+    }
+
+    @Test fun browserConnectionRequiresReconnectAndMigratesOnlyAfterSuccess() = runBlocking {
+        val saved = SetupProgress(channelId = "channel", channelName = "Sample", useYouTube = true,
+            authorizationMode = SetupAuthorizationMode.BROWSER)
+        SetupStore(context).save(saved)
+        val oldToken = File(context.noBackupFilesDir, "youtube_refresh_token")
+        oldToken.writeText("old-encrypted-token-placeholder")
+        var channelResponse = """{"items":[]}"""
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(channelResponse.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        assertFalse(model.state.value.authorized)
+        assertTrue(model.state.value.error.orEmpty().contains("reconnect"))
+        assertEquals(saved, model.state.value.progress)
+        assertTrue(oldToken.exists())
+        compose.runOnUiThread { model.authorizationStarted(); model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertEquals(saved, SetupStore(context).load())
+        assertTrue(oldToken.exists())
+        channelResponse = """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+        compose.runOnUiThread { model.authorizationStarted(); model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        assertEquals(SetupAuthorizationMode.NATIVE, SetupStore(context).load().authorizationMode)
+        assertEquals("channel", model.state.value.progress.channelId)
+        assertFalse(oldToken.exists())
+    }
+
+    @Test fun silentRecoveryRejectsDifferentChannelWithoutChangingSavedDestination() = runBlocking {
+        SetupStore(context).save(SetupProgress(channelId = "saved", channelName = "Saved", useYouTube = true))
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"items":[{"id":"other","snippet":{"title":"Other"}}]}""".toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread {
+            model.authorizationStarted()
+            model.authorized("fake-token", loadScheduled = false, requireSavedChannel = true)
+        }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertFalse(model.state.value.authorized)
+        assertEquals("saved", SetupStore(context).load().channelId)
+        assertTrue(model.state.value.error.orEmpty().contains("does not match"))
+    }
+
+    @Test fun nativeTokenRefreshRejectsDifferentChannelBeforeLoadingBroadcasts() = runBlocking {
+        var channelResponse = """{"items":[{"id":"saved","snippet":{"title":"Saved"}}]}"""
+        val requests = java.util.Collections.synchronizedList(mutableListOf<Request>())
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(channelResponse.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        model.nativeTokenRefresher = { "synthetic-refreshed-access" }
+        compose.runOnUiThread { model.authorized("synthetic-expiring-access", expiresInSeconds = 1) }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        channelResponse = """{"items":[{"id":"other","snippet":{"title":"Other"}}]}"""
+        compose.runOnUiThread { model.loadBroadcasts() }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertEquals("saved", SetupStore(context).load().channelId)
+        assertTrue(model.state.value.error.orEmpty().contains("saved YouTube channel"))
+        assertFalse(requests.any { it.url.pathSegments.last() == "liveBroadcasts" })
     }
 
     @Test fun failedBindingReusesPendingStreamAndNeverTransitionsLive() = runBlocking {

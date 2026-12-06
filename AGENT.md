@@ -159,8 +159,9 @@ For a real first-install permission check without touching a configured app, use
 Skip Google/HockeyData setup: the test package has no production OAuth registration.
 Exercise denial and subsequent approval, then uninstall only this test package.
 
-YouTube uses Google's Android `AuthorizationClient` and explicit authorized-channel
-confirmation. Reauthorize for broadcast selection; do not persist tokens or fetched
+YouTube uses Google's Android `AuthorizationClient` and links the single channel
+returned for the selected account. Reject ambiguous results and verify the saved
+channel on silent reauthorization; do not persist access tokens or fetched
 ingestion keys, log authorization results, or embed OAuth JSON/client secrets.
 Setup/channel metadata and registered hockey divisions are stored in no-backup
 files. Selecting a manual RTMP connection disables the YouTube destination without
@@ -210,13 +211,12 @@ Preserve draft edits for the same game across recomposition/restoration; selecti
 a different game resets the prefill. Existing YouTube events remain unchanged.
 
 Dependency provenance: `com.google.android.gms:play-services-auth` from Google
-Maven is retained for silent native authorization of existing connections.
-Interactive browser OAuth follows OBS Studio's installed-app model: a separate
-Desktop client, PKCE, and a loopback callback. The Desktop client secret is read
-from ignored `local.properties` at build time; never add it to tracked files,
-logs, or activity notes. Access tokens remain in memory. Browser authorization
-stores its refresh token encrypted with Android Keystore in no-backup storage,
-restores it on startup, and clears it when the user disconnects.
+Maven handles interactive and silent Android authorization. The Android OAuth client
+must match the installed package and signing certificate. Previously browser-authorized
+users must reconnect; preserve their channel and recovery metadata, and remove their
+old encrypted refresh token after successful native authorization or disconnection.
+Android account selection may not expose every Brand Account; never silently switch
+a saved channel during recovery.
 
 `GpuPipeline` starts independent H.264 and AAC encoders for the local connection. The
 compositor draws the uninterrupted live composite to that encoder before applying any

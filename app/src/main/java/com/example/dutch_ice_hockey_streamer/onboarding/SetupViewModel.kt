@@ -47,7 +47,7 @@ class SetupViewModel @JvmOverloads constructor(
     val state = _state.asStateFlow()
     private var token: String? = null
     private var tokenExpiresAtMillis: Long? = null
-    internal var refreshBrowserToken: suspend (String) -> YouTubeOAuthTokens = ::refreshYouTubeOAuthToken
+    internal var nativeTokenRefresher: suspend () -> String = ::refreshNativeToken
     private var previewJob: Job? = null
     private val pendingStreams = mutableMapOf<String, String>()
 
@@ -58,36 +58,9 @@ class SetupViewModel @JvmOverloads constructor(
         store.save(progress)
         _state.value = _state.value.copy(loaded = true, progress = progress)
         if (progress.authorizationMode == SetupAuthorizationMode.BROWSER && progress.channelId.isNotBlank()) {
-            try {
-                val refreshToken = refreshTokens.load()
-                if (refreshToken != null) {
-                    val refreshed = refreshBrowserToken(refreshToken)
-                    val accessToken = refreshed.accessToken
-                    val channels = youtube.channels(accessToken)
-                    if (channels.any { it.id == progress.channelId }) {
-                        token = accessToken
-                        setTokenExpiry(refreshed.expiresInSeconds)
-                        _state.value = _state.value.copy(
-                            authorized = true,
-                            channels = channels
-                        )
-                    } else {
-                        throw YouTubeException(
-                            "Reconnect because the saved Brand Account is no longer available."
-                        )
-                    }
-                }
-            } catch (exception: CancellationException) {
-                throw exception
-            } catch (exception: Exception) {
-                AppLog.w(
-                    "YouTube",
-                    "Saved browser authorization restore failed (${exception.javaClass.simpleName})"
-                )
-                _state.value = _state.value.copy(
-                    error = "Could not restore the saved YouTube connection. Open YouTube Settings and reconnect."
-                )
-            }
+            _state.value = _state.value.copy(
+                error = "YouTube authorization has changed. Open YouTube Settings and reconnect your channel."
+            )
         }
     }
 
@@ -141,34 +114,13 @@ class SetupViewModel @JvmOverloads constructor(
             error = googleAuthorizationError(statusCode, cancelled))
     }
 
-    fun browserAuthorizationFailed(cancelled: Boolean = false, exchangeReason: String? = null) {
-        token = null
-        AppLog.w("YouTube", "Browser authorization unsuccessful; provider details omitted")
-        _state.value = _state.value.copy(
-            busy = false,
-            authorized = false,
-            error = if (cancelled) {
-                "Google account authorization was cancelled. Retry to choose a Google or Brand Account."
-            } else if (exchangeReason == "invalid_client") {
-                "Google rejected the app's Desktop OAuth client. Recreate or download its latest client credentials, then rebuild the app."
-            } else if (exchangeReason == "invalid_grant") {
-                "The Google authorization code expired or did not match this attempt. Retry authorization from the app."
-            } else if (exchangeReason == "network_dns") {
-                "Google authorization succeeded, but the device could not reach Google's token service. Reconnect the network and retry."
-            } else {
-                "Could not authorize the selected Google or Brand Account. Retry, check test-user access, and ensure the OAuth client is configured for this app."
-            }
-        )
-    }
-
     fun authorized(
         accessToken: String?,
         loadScheduled: Boolean = false,
-        authorizationMode: SetupAuthorizationMode = SetupAuthorizationMode.NATIVE,
-        refreshToken: String? = null,
+        requireSavedChannel: Boolean = false,
         expiresInSeconds: Long? = null
     ) {
-        _state.value = _state.value.copy(busy = false)
+        _state.value = _state.value.copy(busy = false, authorized = false)
         if (accessToken.isNullOrBlank()) {
             authorizationFailed()
             return
@@ -177,20 +129,15 @@ class SetupViewModel @JvmOverloads constructor(
         tokenExpiresAtMillis = null
         setTokenExpiry(expiresInSeconds ?: 45 * 60L)
         work {
-            if (authorizationMode == SetupAuthorizationMode.BROWSER && refreshToken.isNullOrBlank()) {
-                throw YouTubeException(
-                    "Google did not return a reusable authorization. Retry and approve offline access."
-                )
-            }
             val channels = youtube.channels(accessToken)
             if (channels.isEmpty()) throw YouTubeException("No YouTube channel was returned. Create a channel or choose a different Google account.")
-            if (loadScheduled) {
+            if (requireSavedChannel || loadScheduled) {
                 if (channels.none { it.id == _state.value.progress.channelId }) {
                     throw YouTubeException("The authorized channel does not match the saved channel. Open YouTube Settings to reconnect and confirm it.")
                 }
-                val broadcasts = youtube.broadcasts(accessToken)
-                if (authorizationMode == SetupAuthorizationMode.BROWSER) refreshTokens.save(requireNotNull(refreshToken))
-                persist(_state.value.progress.copy(authorizationMode = authorizationMode))
+                val broadcasts = if (loadScheduled) youtube.broadcasts(accessToken) else emptyList()
+                refreshTokens.clear()
+                persist(_state.value.progress.copy(authorizationMode = SetupAuthorizationMode.NATIVE))
                 _state.value = _state.value.copy(authorized = true, channels = channels, broadcasts = broadcasts)
             } else {
                 if (channels.size != 1) {
@@ -199,9 +146,9 @@ class SetupViewModel @JvmOverloads constructor(
                 val channel = channels.single()
                 val progress = _state.value.progress
                 val changed = progress.channelId != channel.id
-                if (authorizationMode == SetupAuthorizationMode.BROWSER) refreshTokens.save(requireNotNull(refreshToken))
+                refreshTokens.clear()
                 persist(progress.copy(channelId = channel.id, channelName = channel.name,
-                    useYouTube = if (changed) true else progress.useYouTube, authorizationMode = authorizationMode))
+                    useYouTube = if (changed) true else progress.useYouTube, authorizationMode = SetupAuthorizationMode.NATIVE))
                 if (changed) pendingStreams.clear()
                 _state.value = _state.value.copy(broadcasts = emptyList(), broadcast = null, destination = null)
                 _state.value = _state.value.copy(authorized = true, channels = channels)
@@ -234,15 +181,6 @@ class SetupViewModel @JvmOverloads constructor(
             error = "YouTube authorization needs attention. Open YouTube Settings to reconnect.")
     }
 
-    fun silentBrowserAuthorizationNeedsSettings() {
-        token = null
-        _state.value = _state.value.copy(
-            busy = false,
-            authorized = false,
-            error = "Reconnect in YouTube Settings and choose the Google or Brand Account in the browser."
-        )
-    }
-
     fun disconnect(onDisconnected: () -> Unit) = work {
         persist(_state.value.progress.copy(channelId = "", channelName = "", useYouTube = false))
         refreshTokens.clear()
@@ -262,20 +200,12 @@ class SetupViewModel @JvmOverloads constructor(
             throw YouTubeException("Reconnect and confirm the saved YouTube channel before continuing.")
         }
         if (tokenExpiresAtMillis?.let { SystemClock.elapsedRealtime() >= it } == true) {
-            if (_state.value.progress.authorizationMode == SetupAuthorizationMode.BROWSER) {
-                val refreshToken = refreshTokens.load()
-                    ?: throw YouTubeException("Reconnect your Google account to restore authorization.")
-                val refreshed = refreshBrowserToken(refreshToken)
-                token = refreshed.accessToken
-                setTokenExpiry(refreshed.expiresInSeconds)
-            } else {
-                val refreshed = refreshNativeToken()
-                if (youtube.channels(refreshed).none { it.id == _state.value.progress.channelId }) {
-                    throw YouTubeException("Reconnect and confirm the saved YouTube channel before continuing.")
-                }
-                token = refreshed
-                setTokenExpiry(45 * 60L)
+            val refreshed = nativeTokenRefresher()
+            if (youtube.channels(refreshed).none { it.id == _state.value.progress.channelId }) {
+                throw YouTubeException("Reconnect and confirm the saved YouTube channel before continuing.")
             }
+            token = refreshed
+            setTokenExpiry(45 * 60L)
         }
         return token ?: throw YouTubeException("Reconnect your Google account.")
     }

@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
                     LaunchedEffect(setupState.activeBroadcast?.id, connected, setupState.busy, setupState.error) {
                         previewStatusDismissed = false
                     }
-                    val authorizeYouTube = rememberBrowserYouTubeAuthorization(setup)
+                    val authorizeYouTube = rememberYouTubeAuthorization(setup)
                     val refreshYouTube = rememberSilentYouTubeAuthorization(setup)
                     val refreshYouTubeRecovery = rememberSilentYouTubeAuthorization(setup, loadScheduled = false)
                     LaunchedEffect(connected, setupState.activeBroadcast?.id) {
