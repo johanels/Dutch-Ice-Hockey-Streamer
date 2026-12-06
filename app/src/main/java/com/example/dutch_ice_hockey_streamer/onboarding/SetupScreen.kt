@@ -31,7 +31,7 @@ fun SetupScreen(
     val h by hockey.state.collectAsState()
     val step = state.progress.step
     val busy = state.busy || h.loading || h.brandingLoading
-    val titles = listOf("YouTube", "HockeyData", "Branding", "Review")
+    val titles = listOf("YouTube", "HockeyData API", "Branding", "Review")
     BackHandler {
         if (!busy) {
             if (step > 0) model.navigate(step - 1)
@@ -73,7 +73,8 @@ fun SetupScreen(
                 Text(
                     when (step) {
                         0 -> "Step 1 of 3 - Google and YouTube"
-                        in 1..2 -> "Step ${step + 1} of 3 · Everything here is optional"
+                        1 -> "Step 2 of 3 - HockeyData API"
+                        2 -> "Step 3 of 3 · Everything here is optional"
                         else -> "Check your setup"
                     },
                     style = MaterialTheme.typography.titleSmall
@@ -201,7 +202,7 @@ private fun HockeySetupFields(model: HockeyDiscoveryViewModel, onSaved: () -> Un
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("HockeyData access", style = MaterialTheme.typography.titleMedium)
+            Text("HockeyData API access", style = MaterialTheme.typography.titleMedium)
             Text("Credentials are encrypted on this device and excluded from backup.")
             OutlinedTextField(value = apiKey, onValueChange = { apiKey = it }, label = { Text("API key") },
                 visualTransformation = PasswordVisualTransformation(), singleLine = true,
@@ -210,7 +211,7 @@ private fun HockeySetupFields(model: HockeyDiscoveryViewModel, onSaved: () -> Un
                 singleLine = true, modifier = Modifier.fillMaxWidth())
             Button(enabled = !state.loading && apiKey.isNotBlank() && referer.isNotBlank(),
                 onClick = { model.validateCredentials(apiKey, referer) }) {
-                Text("Validate and save credentials")
+                Text("Validate and save")
             }
         }
     }

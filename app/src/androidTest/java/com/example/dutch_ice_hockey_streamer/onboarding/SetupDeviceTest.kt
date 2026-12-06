@@ -244,6 +244,25 @@ class SetupDeviceTest {
         Unit
     }
 
+    @Test fun onboardingHockeyDataStepShowsApiHeadingAndSaveLabel() = runBlocking {
+        val model = model()
+        compose.runOnUiThread { model.navigate(1) }
+        withTimeout(5_000) { model.state.first { it.progress.step == 1 && !it.busy } }
+        lateinit var hockey: HockeyDiscoveryViewModel
+        compose.runOnUiThread { hockey = HockeyDiscoveryViewModel(compose.activity.application) }
+        compose.setContent {
+            MaterialTheme { SetupScreen(model, hockey, {}, {}) }
+        }
+        compose.onNodeWithText("Welcome — HockeyData API").assertExists()
+        compose.onNodeWithText("Step 2 of 3 - HockeyData API").assertExists()
+        compose.onNodeWithText("HockeyData API access").assertExists()
+        compose.onNodeWithText("Validate and save").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText("Validate and save credentials").assertDoesNotExist()
+        val image = compose.onAllNodes(isDialog())[0].captureToImage().asAndroidBitmap()
+        val output = File(instrumentation.targetContext.cacheDir, "onboarding-hockeydata-dialog.png")
+        output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+
     @Test fun expiringBrowserTokenRefreshesBeforeLoadingBroadcasts() = runBlocking {
         val requests = java.util.Collections.synchronizedList(mutableListOf<Request>())
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
