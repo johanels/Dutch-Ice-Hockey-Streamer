@@ -152,7 +152,7 @@ private fun GameClockAndScores(
     onScore: (HockeySide, Int) -> Unit
 ) {
     val game = state.activeGame ?: return
-    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val correctionsPerRow = if (maxWidth >= 312.dp) 6 else 3
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

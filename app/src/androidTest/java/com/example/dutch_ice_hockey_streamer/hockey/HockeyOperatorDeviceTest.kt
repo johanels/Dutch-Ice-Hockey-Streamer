@@ -64,6 +64,8 @@ class HockeyOperatorDeviceTest {
         listOf("Increase HOME score", "Decrease HOME score", "Increase AWAY score",
             "Decrease AWAY score").forEach {
             compose.onNodeWithContentDescription(it).assertIsDisplayed()
+            val bounds = compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot
+            assertTrue("$it must be fully visible, not clipped: $bounds", bounds.height >= 48 * density - 1)
         }
         val image = compose.onNode(isDialog()).captureToImage().asAndroidBitmap()
         File(compose.activity.cacheDir, "game-controls-${if (landscape) "landscape" else "portrait"}.png")
