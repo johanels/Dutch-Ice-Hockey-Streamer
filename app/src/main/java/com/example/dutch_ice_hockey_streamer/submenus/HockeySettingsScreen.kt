@@ -31,6 +31,7 @@ import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyScheduleGame
 import com.example.dutch_ice_hockey_streamer.hockey.MAX_REGISTERED_HOCKEY_DIVISIONS
 import com.example.dutch_ice_hockey_streamer.hockey.formatGameClock
+import com.example.dutch_ice_hockey_streamer.hockey.divisionLabel
 import com.example.dutch_ice_hockey_streamer.hockey.visibleEventWarning
 import java.time.Instant
 import java.time.ZoneId
@@ -173,12 +174,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                         DiscoveryRow(choice.name, !state.loading) { viewModel.openDivisions(choice) }
                     }
                     2 -> items(state.divisions) { choice ->
-                        val count = state.divisionGameCounts[choice.id]
-                        val label = when {
-                            count != null -> "${choice.name} · $count ${if (count == 1) "game" else "games"}"
-                            choice.id in state.divisionGameCountFailures -> "${choice.name} · Game count unavailable"
-                            else -> "${choice.name} · Counting games..."
-                        }
+                        val label = state.divisionLabel(choice)
                         val registered = state.registeredPreferences.any { it.division.id == choice.id }
                         DivisionDiscoveryRow(
                             name = label,

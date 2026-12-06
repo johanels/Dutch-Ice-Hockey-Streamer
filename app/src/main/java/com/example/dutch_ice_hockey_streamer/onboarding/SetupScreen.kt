@@ -215,33 +215,47 @@ private fun HockeySetupFields(model: HockeyDiscoveryViewModel, onSaved: () -> Un
             }
         }
     }
+    HockeySetupBrowser(
+        state = state,
+        onOpenLeagues = { model.openLeagues(true) },
+        onOpenSeasons = { model.openSeasons(it, true) },
+        onOpenDivisions = { model.openDivisions(it, true) },
+        onRegisterDivision = { model.registerDivision(it, onSaved) },
+        onBack = model::back
+    )
+}
+
+@Composable
+internal fun HockeySetupBrowser(
+    state: HockeyDiscoveryState,
+    onOpenLeagues: () -> Unit,
+    onOpenSeasons: (HockeyChoice) -> Unit,
+    onOpenDivisions: (HockeyChoice) -> Unit,
+    onRegisterDivision: (HockeyChoice) -> Unit,
+    onBack: () -> Unit
+) {
+    if (!state.credentialsReady && !state.loaded) return
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surfaceContainerHigh)) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Streaming divisions", style = MaterialTheme.typography.titleMedium)
-            state.registeredPreferences.forEach {
-                Text("Registered: ${it.league.name} / ${it.season.name} / ${it.division.name}")
-            }
-            if (state.credentialsReady) {
-                OutlinedButton(enabled = !state.loading, onClick = { model.openLeagues(true) }) {
-                    Text("Choose division")
+            if (!state.loaded) {
+                OutlinedButton(enabled = !state.loading, onClick = onOpenLeagues) {
+                    Text("Browse leagues")
                 }
-            }
-            if (state.loaded) {
+            } else {
                 when (state.level) {
                     0 -> {
                         Text("Choose league")
-                        state.leagues.forEach { choice ->
-                            OutlinedButton(enabled = !state.loading, onClick = {
-                                model.openSeasons(choice, true)
-                            }) { Text(choice.name) }
+                        state.leagues.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name }).forEach { choice ->
+                            OutlinedButton(enabled = !state.loading, onClick = { onOpenSeasons(choice) }) {
+                                Text(choice.name)
+                            }
                         }
                     }
                     1 -> {
                         Text("Choose season for ${state.league?.name}")
                         state.seasons.forEach { choice ->
-                            OutlinedButton(enabled = !state.loading,
-                                onClick = { model.openDivisions(choice, true, countGames = false) }) {
+                            OutlinedButton(enabled = !state.loading, onClick = { onOpenDivisions(choice) }) {
                                 Text(choice.name)
                             }
                         }
@@ -249,9 +263,8 @@ private fun HockeySetupFields(model: HockeyDiscoveryViewModel, onSaved: () -> Un
                     2 -> {
                         Text("Choose division for ${state.season?.name}")
                         state.divisions.forEach { choice ->
-                            OutlinedButton(enabled = !state.loading,
-                                onClick = { model.registerDivision(choice, onSaved) }) {
-                                Text(choice.name)
+                            OutlinedButton(enabled = !state.loading, onClick = { onRegisterDivision(choice) }) {
+                                Text(state.divisionLabel(choice))
                             }
                         }
                     }
@@ -263,12 +276,10 @@ private fun HockeySetupFields(model: HockeyDiscoveryViewModel, onSaved: () -> Un
                         else -> false
                     }) Text("No results. Try another competition or retry.")
                 if (state.level in 1..2) {
-                    OutlinedButton(enabled = !state.loading, onClick = model::back) {
-                        Text("Back in competition list")
+                    OutlinedButton(enabled = !state.loading, onClick = onBack) {
+                        Text(if (state.level == 1) "Back to league" else "Back to season")
                     }
                 }
-            } else {
-                Text("Save valid credentials to choose a competition.")
             }
         }
     }

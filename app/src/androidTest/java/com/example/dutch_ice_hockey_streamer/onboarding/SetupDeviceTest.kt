@@ -26,6 +26,7 @@ import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -261,6 +262,56 @@ class SetupDeviceTest {
         val image = compose.onAllNodes(isDialog())[0].captureToImage().asAndroidBitmap()
         val output = File(instrumentation.targetContext.cacheDir, "onboarding-hockeydata-dialog.png")
         output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+    }
+
+    @Test fun onboardingCompetitionBrowserOrdersLeaguesAndShowsDivisionCounts() {
+        val leagueA = HockeyChoice("a", "Alpha league")
+        val leagueZ = HockeyChoice("z", "zeta league")
+        val season = HockeyChoice("s", "2026/27")
+        val division = HockeyChoice("d", "Premier")
+        val empty = HockeyChoice("e", "Empty")
+        val unavailable = HockeyChoice("u", "Unavailable")
+        var state by mutableStateOf(HockeyDiscoveryState(credentialsReady = true))
+        var registered: HockeyChoice? = null
+        compose.setContent {
+            MaterialTheme {
+                Surface {
+                    HockeySetupBrowser(
+                        state = state,
+                        onOpenLeagues = { state = state.copy(loaded = true, leagues = listOf(leagueZ, leagueA)) },
+                        onOpenSeasons = { state = state.copy(level = 1, league = it, seasons = listOf(season)) },
+                        onOpenDivisions = {
+                            state = state.copy(level = 2, season = it, divisions = listOf(division, empty, unavailable),
+                                divisionGameCounts = mapOf("d" to 1, "e" to 0),
+                                divisionGameCountFailures = setOf("u"))
+                        },
+                        onRegisterDivision = { registered = it },
+                        onBack = { state = state.browserBack() }
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Browse leagues").performClick()
+        assertTrue(compose.onNodeWithText("Alpha league").fetchSemanticsNode().boundsInRoot.top <
+            compose.onNodeWithText("zeta league").fetchSemanticsNode().boundsInRoot.top)
+        compose.onNodeWithText("Streaming divisions").assertDoesNotExist()
+        compose.onNodeWithText("Choose division").assertDoesNotExist()
+        compose.onNodeWithText("Alpha league").performClick()
+        compose.onNodeWithText("Back to league").assertExists()
+        compose.onNodeWithText("2026/27").performClick()
+        compose.onNodeWithText("Back to season").assertExists()
+        compose.onNodeWithText("Premier · 1 game").assertExists()
+        compose.onNodeWithText("Empty · 0 games").assertExists()
+        compose.onNodeWithText("Unavailable · Game count unavailable").assertExists()
+        compose.onNodeWithText("Streaming divisions").assertDoesNotExist()
+        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val output = File(instrumentation.targetContext.cacheDir, "onboarding-division-counts.png")
+        output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        compose.onNodeWithText("Premier · 1 game").performClick()
+        assertEquals(division, registered)
+        compose.onNodeWithText("Back to season").performClick()
+        compose.onNodeWithText("Back to league").performClick()
+        compose.onNodeWithText("Choose league").assertExists()
     }
 
     @Test fun expiringBrowserTokenRefreshesBeforeLoadingBroadcasts() = runBlocking {

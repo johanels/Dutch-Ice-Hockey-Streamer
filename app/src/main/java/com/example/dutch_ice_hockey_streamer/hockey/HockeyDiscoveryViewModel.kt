@@ -51,6 +51,15 @@ data class HockeyDiscoveryState(
         get() = preferences.ifEmpty { listOfNotNull(preference) }
 }
 
+internal fun HockeyDiscoveryState.divisionLabel(division: HockeyChoice): String {
+    val count = divisionGameCounts[division.id]
+    return when {
+        count != null -> "${division.name} · $count ${if (count == 1) "game" else "games"}"
+        division.id in divisionGameCountFailures -> "${division.name} · Game count unavailable"
+        else -> "${division.name} · Counting games..."
+    }
+}
+
 internal fun HockeyDiscoveryState.browserBack(): HockeyDiscoveryState = when {
     loading -> this
     level >= 3 && division == null -> copy(level = 0, loaded = false, status = null)
@@ -323,7 +332,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
                 _savedCredentials.value = value
                 _state.update { it.copy(loading = false, credentialsReady = true, leagues = leagues,
                     league = null, season = null, division = null, loaded = true, level = 0,
-                    status = "Credentials saved. Choose up to 3 divisions; the reference site is checked with each schedule.") }
+                    status = null) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -476,14 +485,14 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         }
     }
 
-    fun openDivisions(season: HockeyChoice, refresh: Boolean = false, countGames: Boolean = true) {
+    fun openDivisions(season: HockeyChoice, refresh: Boolean = false) {
         val league = _state.value.league ?: return
         load(2) { credentials ->
             val result = discovery.divisions(credentials, league.id, season.id, refresh)
             val counts = mutableMapOf<String, Int>()
             val failures = mutableSetOf<String>()
             val warnings = mutableListOf<String>()
-            for (division in if (countGames) result.value else emptyList()) {
+            for (division in result.value) {
                 try {
                     val schedule = discovery.schedule(credentials, division.id, refresh)
                     counts[division.id] = schedule.value.size
