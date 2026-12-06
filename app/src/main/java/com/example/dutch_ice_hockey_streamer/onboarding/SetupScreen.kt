@@ -41,8 +41,9 @@ fun SetupScreen(
     StudioDialog(
         onDismissRequest = { model.finish(onDone) },
         busy = busy,
-        title = "Welcome — ${titles[step]}",
+        title = if (step == 0) "Onboarding" else "Welcome — ${titles[step]}",
         onBack = if (step > 0) ({ model.navigate(step - 1) }) else null,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         actions = {
             FlowRow(
                 Modifier.fillMaxWidth(),
@@ -70,7 +71,11 @@ fun SetupScreen(
         ) {
             SetupCard {
                 Text(
-                    if (step < 3) "Step ${step + 1} of 3 · Everything here is optional" else "Check your setup",
+                    when (step) {
+                        0 -> "Step 1 of 3 - Google and YouTube"
+                        in 1..2 -> "Step ${step + 1} of 3 · Everything here is optional"
+                        else -> "Check your setup"
+                    },
                     style = MaterialTheme.typography.titleSmall
                 )
                 LinearProgressIndicator(

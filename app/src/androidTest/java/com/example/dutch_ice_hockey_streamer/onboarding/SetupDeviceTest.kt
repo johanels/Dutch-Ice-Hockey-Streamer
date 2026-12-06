@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -153,7 +154,7 @@ class SetupDeviceTest {
         assertEquals(registered, store.loadAll())
     }
 
-    @Test fun channelConfirmationIsExplicitAndCancelledAuthorizationIsRecoverable() = runBlocking {
+    @Test fun channelIsLinkedAutomaticallyAndCancelledAuthorizationIsRecoverable() = runBlocking {
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
                 .body("""{"items":[{"id":"channel","snippet":{"title":"Sample hockey channel"}}]}""".toResponseBody()).build()
@@ -161,10 +162,10 @@ class SetupDeviceTest {
         val model = model(api)
         compose.runOnUiThread { model.authorized("fake-token-not-a-credential") }
         withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
-        assertEquals("", model.state.value.progress.channelId)
-        compose.runOnUiThread { model.selectChannel(model.state.value.channels.single()) }
-        withTimeout(5_000) { model.state.first { it.progress.channelId == "channel" && !it.busy } }
+        assertEquals("channel", model.state.value.progress.channelId)
+        assertEquals("Sample hockey channel", model.state.value.progress.channelName)
         assertTrue(model.state.value.progress.useYouTube)
+        assertEquals("channel", SetupStore(context).load().channelId)
         val text = File(context.noBackupFilesDir, "onboarding.json").readText()
         assertFalse(text.contains("fake-token"))
         compose.runOnUiThread {
@@ -186,6 +187,61 @@ class SetupDeviceTest {
         compose.runOnUiThread { model.disconnect {} }
         withTimeout(5_000) { model.state.first { it.progress.channelId.isBlank() && !it.busy } }
         assertFalse(model.state.value.progress.useYouTube)
+    }
+
+    @Test fun ambiguousChannelResponseDoesNotChangeSavedDestination() = runBlocking {
+        var channelResponse = """{"items":[{"id":"channel","snippet":{"title":"Sample"}}]}"""
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body(channelResponse.toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.runOnUiThread { model.useYouTube(false) }
+        withTimeout(5_000) { model.state.first { !it.busy && !it.progress.useYouTube } }
+        compose.runOnUiThread { model.authorizationStarted(); model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        assertFalse(model.state.value.progress.useYouTube)
+        channelResponse = """{"items":[{"id":"first","snippet":{"title":"First"}},
+            {"id":"second","snippet":{"title":"Second"}}]}"""
+        compose.runOnUiThread { model.authorizationStarted(); model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.error != null && !it.busy } }
+        assertFalse(model.state.value.authorized)
+        assertEquals("channel", model.state.value.progress.channelId)
+        assertTrue(model.state.value.error.orEmpty().contains("multiple YouTube channels"))
+    }
+
+    @Test fun onboardingShowsConnectedChannelAndStartOver() = runBlocking {
+        val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK")
+                .body("""{"items":[{"id":"channel","snippet":{"title":"Sample hockey channel"}}]}""".toResponseBody()).build()
+        }.build())
+        val model = model(api)
+        lateinit var hockey: HockeyDiscoveryViewModel
+        compose.runOnUiThread { hockey = HockeyDiscoveryViewModel(compose.activity.application) }
+        var authorizeClicks = 0
+        compose.setContent {
+            MaterialTheme { SetupScreen(model, hockey, { authorizeClicks++ }, {}) }
+        }
+        compose.onNodeWithText("Onboarding").assertExists()
+        compose.onNodeWithText("Step 1 of 3 - Google and YouTube").assertExists()
+        compose.onNodeWithText("Connect Google").performClick()
+        assertEquals(1, authorizeClicks)
+        val image = compose.onAllNodes(isDialog())[0].captureToImage().asAndroidBitmap()
+        val output = File(instrumentation.targetContext.cacheDir, "onboarding-dialog.png")
+        output.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        compose.runOnUiThread { model.authorized("fake-token") }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        compose.onNodeWithText("Sample hockey channel").assertExists()
+        compose.onNodeWithText("Connect Google").assertDoesNotExist()
+        compose.onNodeWithText("Available channels").assertDoesNotExist()
+        compose.onNodeWithText("Saved channel:", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Why don't I see every channel?").assertDoesNotExist()
+        compose.onNodeWithText("Start over").performScrollTo().performClick()
+        withTimeout(5_000) { model.state.first { it.progress.channelId.isBlank() && !it.busy } }
+        compose.onNodeWithText("Connect Google").assertExists()
+        Unit
     }
 
     @Test fun expiringBrowserTokenRefreshesBeforeLoadingBroadcasts() = runBlocking {
@@ -362,10 +418,15 @@ class SetupDeviceTest {
     @Test fun confirmationChannelButtonRequiresExplicitSelectionAndReloadsSchedule() = runBlocking {
         var scans = 0
         var accountPicker = 0
+        var channelRequests = 0
         val api = YouTubeClient(OkHttpClient.Builder().addInterceptor { chain ->
             val body = when (chain.request().url.pathSegments.last()) {
-                "channels" -> """{"items":[{"id":"first","snippet":{"title":"First Channel"}},
-                    {"id":"second","snippet":{"title":"Second Channel"}}]}"""
+                "channels" -> {
+                    channelRequests++
+                    if (channelRequests == 1) """{"items":[{"id":"first","snippet":{"title":"First Channel"}}]}"""
+                    else """{"items":[{"id":"first","snippet":{"title":"First Channel"}},
+                        {"id":"second","snippet":{"title":"Second Channel"}}]}"""
+                }
                 "liveBroadcasts" -> { scans++; """{"items":[]}""" }
                 else -> error("Channel selection must not create or start broadcasts")
             }
@@ -375,8 +436,9 @@ class SetupDeviceTest {
         val model = model(api)
         compose.runOnUiThread { model.authorized("fake-token") }
         withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
-        compose.runOnUiThread { model.selectChannel(model.state.value.channels.first()) }
-        withTimeout(5_000) { model.state.first { it.progress.channelId == "first" && !it.busy } }
+        compose.runOnUiThread { model.authorizationStarted(); model.authorized("fake-token", loadScheduled = true) }
+        withTimeout(5_000) { model.state.first { it.authorized && !it.busy } }
+        scans = 0
         compose.setContent {
             MaterialTheme {
                 com.example.dutch_ice_hockey_streamer.ui.StudioDialog(
@@ -638,14 +700,12 @@ class SetupDeviceTest {
                 Surface {
                     Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding().padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("Welcome - YouTube", style = MaterialTheme.typography.headlineSmall)
-                        Text("Step 1 of 3 - Everything here is optional")
                         YouTubeAccountFields(model, { authorizeClicks++ })
                     }
                 }
             }
         }
-        compose.onNodeWithText("Connect Google account").performClick()
+        compose.onNodeWithText("Connect Google").performClick()
         assertEquals(1, authorizeClicks)
         val image = compose.onRoot().captureToImage().asAndroidBitmap()
         val output = File(instrumentation.targetContext.cacheDir, "onboarding-youtube-component.png")

@@ -177,15 +177,11 @@ class SetupViewModel @JvmOverloads constructor(
         tokenExpiresAtMillis = null
         setTokenExpiry(expiresInSeconds ?: 45 * 60L)
         work {
-            if (authorizationMode == SetupAuthorizationMode.BROWSER) {
-                if (refreshToken.isNullOrBlank()) {
-                    throw YouTubeException(
-                        "Google did not return a reusable authorization. Retry and approve offline access."
-                    )
-                }
-                refreshTokens.save(refreshToken)
+            if (authorizationMode == SetupAuthorizationMode.BROWSER && refreshToken.isNullOrBlank()) {
+                throw YouTubeException(
+                    "Google did not return a reusable authorization. Retry and approve offline access."
+                )
             }
-            persist(_state.value.progress.copy(authorizationMode = authorizationMode))
             val channels = youtube.channels(accessToken)
             if (channels.isEmpty()) throw YouTubeException("No YouTube channel was returned. Create a channel or choose a different Google account.")
             if (loadScheduled) {
@@ -193,8 +189,21 @@ class SetupViewModel @JvmOverloads constructor(
                     throw YouTubeException("The authorized channel does not match the saved channel. Open YouTube Settings to reconnect and confirm it.")
                 }
                 val broadcasts = youtube.broadcasts(accessToken)
+                if (authorizationMode == SetupAuthorizationMode.BROWSER) refreshTokens.save(requireNotNull(refreshToken))
+                persist(_state.value.progress.copy(authorizationMode = authorizationMode))
                 _state.value = _state.value.copy(authorized = true, channels = channels, broadcasts = broadcasts)
             } else {
+                if (channels.size != 1) {
+                    throw YouTubeException("Google returned multiple YouTube channels. Reconnect and choose one channel in Google.")
+                }
+                val channel = channels.single()
+                val progress = _state.value.progress
+                val changed = progress.channelId != channel.id
+                if (authorizationMode == SetupAuthorizationMode.BROWSER) refreshTokens.save(requireNotNull(refreshToken))
+                persist(progress.copy(channelId = channel.id, channelName = channel.name,
+                    useYouTube = if (changed) true else progress.useYouTube, authorizationMode = authorizationMode))
+                if (changed) pendingStreams.clear()
+                _state.value = _state.value.copy(broadcasts = emptyList(), broadcast = null, destination = null)
                 _state.value = _state.value.copy(authorized = true, channels = channels)
             }
         }

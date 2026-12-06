@@ -1,6 +1,5 @@
 package com.example.dutch_ice_hockey_streamer.onboarding
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -9,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.liveRegion
@@ -59,106 +59,38 @@ fun rememberSilentYouTubeAuthorization(model: SetupViewModel, loadScheduled: Boo
 @Composable
 fun YouTubeAccountFields(model: SetupViewModel, authorize: () -> Unit, compact: Boolean = false) {
     val state by model.state.collectAsState()
-    Text("Link your YouTube channel", style = MaterialTheme.typography.titleLarge)
-    if (!compact) {
-        Text("Google handles authorization. Linking does not create a broadcast or start streaming. You can skip this step.")
-        Text("YouTube requires channel-management permission to create broadcasts. The app does not receive your Google password.")
-    }
-    Button(enabled = !state.busy, onClick = authorize) {
-        Text(
-            if (state.progress.channelId.isBlank()) "Connect Google or Brand Account"
-            else "Reconnect / change Google or Brand Account"
-        )
-    }
-    if (state.channels.isNotEmpty()) {
-        Card(
-            Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
-            )
-        ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Available channels", style = MaterialTheme.typography.titleMedium)
-                Text(
-                    if (state.channels.size == 1) {
-                        "Google returned one channel for the selected account identity."
-                    } else {
-                        "Select the channel this device should use."
-                    },
-                    style = MaterialTheme.typography.bodySmall
-                )
-                state.channels.forEach { channel ->
-                    val selected = channel.id == state.progress.channelId
-                    OutlinedCard(
-                        onClick = { model.selectChannel(channel) },
-                        enabled = !state.busy,
-                        modifier = Modifier.fillMaxWidth(),
-                        border = BorderStroke(
-                            if (selected) 2.dp else 1.dp,
-                            if (selected) MaterialTheme.colorScheme.primary
-                            else MaterialTheme.colorScheme.outlineVariant
-                        )
-                    ) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            RadioButton(selected = selected, onClick = null, enabled = !state.busy)
-                            Column(Modifier.weight(1f)) {
-                                Text(channel.name, style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    if (selected) "Selected" else "Available",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+    if (state.progress.channelId.isNotBlank()) {
+        Text("YouTube channel", style = MaterialTheme.typography.titleLarge)
+        Text(state.progress.channelName, style = MaterialTheme.typography.titleMedium)
+        if (!state.authorized) {
+            Text("Reconnect to Google to restore access.")
         }
-    } else if (state.progress.channelId.isBlank() && state.authorized) {
-        Text("No channels were returned for this account. Connect another Google account or create a channel first.")
+    } else {
+        Text("Link your YouTube channel", style = MaterialTheme.typography.titleLarge)
+        if (!compact) {
+            Text("Google handles authorization. Linking does not create a broadcast or start streaming. You can skip this step.")
+            Text("YouTube requires channel-management permission to create broadcasts. The app does not receive your Google password.")
+        }
     }
-    if (state.channels.isNotEmpty() && !compact) {
-        Text(
-            "If a channel is missing, YouTube Studio Editor or Manager access may be the reason. " +
-                "OAuth authorizes a Google or Brand Account identity, and delegated channel " +
-                "permissions do not carry over to YouTube APIs."
-        )
-    }
-    if (!compact && state.authorized) {
-        Card(
-            Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-            )
-        ) {
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Why don't I see every channel?", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "This screen selects YouTube channels after Google authorizes a Google or " +
-                        "Brand Account identity. Studio Editor/Manager access can manage live " +
-                        "streams in YouTube, but channel-permissions delegates cannot manage the " +
-                        "channel through YouTube APIs. If Brand Account access shows \"Users\" " +
-                        "and directs you back to YouTube, access has moved exclusively to Studio " +
-                        "permissions. Connect as the account that owns the channel or use " +
-                        "manual RTMP in Settings.",
-                    style = MaterialTheme.typography.bodySmall
-                )
+    if (!state.authorized) {
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Button(
+                enabled = !state.busy,
+                onClick = authorize,
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF0000), contentColor = Color.Black)
+            ) {
+                Text("Connect Google")
             }
         }
     }
     if (state.progress.channelId.isNotBlank()) {
-        Text("Saved channel: ${state.progress.channelName}")
         if (!compact) {
             Row {
                 Checkbox(checked = state.progress.useYouTube, enabled = !state.busy,
                     onCheckedChange = model::useYouTube)
                 Text("Use YouTube for the preview's Start stream button", modifier = Modifier.padding(top = 12.dp))
             }
-            OutlinedButton(enabled = !state.busy, onClick = { model.disconnect {} }) { Text("Forget channel on this device") }
+            OutlinedButton(enabled = !state.busy, onClick = { model.disconnect {} }) { Text("Start over") }
             Text("To revoke Google's permission too, remove this app at myaccount.google.com/connections.")
         }
     }

@@ -1,5 +1,6 @@
 package com.example.dutch_ice_hockey_streamer.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +27,7 @@ fun StudioDialog(
     fillHeight: Boolean = true,
     heading: @Composable RowScope.() -> Unit = {},
     actions: (@Composable () -> Unit)? = null,
+    border: BorderStroke? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     Dialog(
@@ -43,7 +45,8 @@ fun StudioDialog(
                     if (fillHeight) Modifier.height(maxHeight * 0.9f)
                     else Modifier.heightIn(max = maxHeight * 0.9f)),
                 shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface
+                color = MaterialTheme.colorScheme.surface,
+                border = border
             ) {
                 Column(Modifier.fillMaxWidth().then(if (fillHeight) Modifier.fillMaxHeight() else Modifier)
                     .padding(horizontal = 16.dp, vertical = if (compact) 4.dp else 16.dp),
