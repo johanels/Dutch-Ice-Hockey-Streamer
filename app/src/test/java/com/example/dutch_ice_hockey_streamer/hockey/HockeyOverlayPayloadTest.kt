@@ -6,6 +6,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HockeyOverlayPayloadTest {
+    @Test fun extraPeriodsReachTheBroadcastPayload() {
+        val prepared = HockeyPreparedGame(
+            HockeyScheduleGame("game", "division", "1", "2", "Home", "Away",
+                null, null, null, null, false, false),
+            JSONObject(), JSONObject(), JSONObject()
+        )
+        val overtime = HockeyGame("game").selectPeriod(4, 0)
+        val state = HockeyDiscoveryState(prepared = prepared, activeGame = overtime,
+            graphic = HockeyGraphic.SCOREBOARD)
+        assertEquals(4, state.overlayPayload().getInt("period"))
+        assertEquals("05:00", state.overlayPayload().getString("clock"))
+        val shootout = state.copy(activeGame = overtime.selectPeriod(5, 0)).overlayPayload()
+        assertEquals(5, shootout.getInt("period"))
+        assertEquals("00:00", shootout.getString("clock"))
+    }
+
     @Test fun scoreboardPayloadIncludesLocalStatePenaltiesAndLineups() {
         val prepared = HockeyPreparedGame(
             HockeyScheduleGame("game", "division", "1", "2", "Home", "Away",

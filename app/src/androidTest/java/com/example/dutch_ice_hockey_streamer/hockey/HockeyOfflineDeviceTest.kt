@@ -21,6 +21,32 @@ import java.io.IOException
 
 @RunWith(AndroidJUnit4::class)
 class HockeyOfflineDeviceTest {
+    @Test fun overtimeAndShootoutRestorePausedWithPenalties() = runBlocking {
+        val base = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = File(base.cacheDir, "extra-period-storage-test-${System.nanoTime()}")
+        assertTrue(directory.mkdirs())
+        val context = object : ContextWrapper(base) {
+            override fun getFilesDir(): File = directory
+        }
+        val store = HockeyGameStore(context)
+        try {
+            val game = HockeyGame("game").addPenalty("p", HockeySide.HOME, 2, null, 0, "27")
+                .selectPeriod(4, 0).start(0)
+            store.save(game, 10_000)
+            val restored = requireNotNull(store.load())
+            assertEquals(4, restored.period)
+            assertEquals(290_000, restored.remainingMillis)
+            assertNull(restored.runningSinceMillis)
+            assertEquals("27", restored.penalties.single().jerseyNumber)
+            val shootout = restored.selectPeriod(5, 10_000)
+            store.save(shootout, 10_000)
+            assertEquals(shootout, store.load())
+        } finally {
+            store.clear()
+            assertTrue(directory.delete())
+        }
+    }
+
     private fun preparedGame(gameId: String) = HockeyPreparedGame(
         HockeyScheduleGame(gameId, "d", "h", "a", "Home", "Away",
             null, null, null, null, false, false),

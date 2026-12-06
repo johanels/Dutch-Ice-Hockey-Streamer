@@ -2,6 +2,19 @@ package com.example.dutch_ice_hockey_streamer.hockey
 
 const val PERIOD_MILLIS = 20 * 60 * 1_000L
 
+fun hockeyPeriodLabel(period: Int): String = when (period) {
+    4 -> "OT"
+    5 -> "PS"
+    else -> "P$period"
+}
+
+fun periodDurationMillis(period: Int): Long = when (period) {
+    in 1..3 -> PERIOD_MILLIS
+    4 -> 5 * 60 * 1_000L
+    5 -> 0L
+    else -> error("Invalid hockey period: $period")
+}
+
 enum class HockeySide { HOME, AWAY }
 
 data class HockeyPenalty(
@@ -46,8 +59,8 @@ data class HockeyGame(
     init {
         require(gameId.isNotBlank())
         require(sessionId == null || sessionId.isNotBlank())
-        require(period in 1..3)
-        require(remainingMillis in 0..PERIOD_MILLIS)
+        require(period in 1..5)
+        require(remainingMillis in 0..periodDurationMillis(period))
         require(elapsedMillis >= 0)
         require(homeScore >= 0 && awayScore >= 0)
         require(penalties.map { it.id }.distinct().size == penalties.size)
@@ -71,7 +84,7 @@ data class HockeyGame(
     fun pause(nowMillis: Long): HockeyGame = at(nowMillis).copy(runningSinceMillis = null)
 
     fun correctClock(newRemainingMillis: Long, nowMillis: Long): HockeyGame {
-        require(newRemainingMillis in 0..PERIOD_MILLIS)
+        require(newRemainingMillis in 0..periodDurationMillis(period))
         val current = at(nowMillis)
         val delta = current.remainingMillis - newRemainingMillis
         return current.copy(
@@ -82,12 +95,13 @@ data class HockeyGame(
     }
 
     fun selectPeriod(newPeriod: Int, nowMillis: Long): HockeyGame {
-        require(newPeriod in 1..3)
-        return pause(nowMillis).copy(period = newPeriod, remainingMillis = PERIOD_MILLIS)
+        require(newPeriod in 1..5)
+        if (period == newPeriod) return this
+        return pause(nowMillis).copy(period = newPeriod, remainingMillis = periodDurationMillis(newPeriod))
     }
 
     fun correctPeriodClock(newPeriod: Int, newRemainingMillis: Long, nowMillis: Long): HockeyGame {
-        require(newPeriod in 1..3)
+        require(newPeriod in 1..5)
         val selected = if (period == newPeriod) this else selectPeriod(newPeriod, nowMillis)
         return selected.correctClock(newRemainingMillis, nowMillis)
     }

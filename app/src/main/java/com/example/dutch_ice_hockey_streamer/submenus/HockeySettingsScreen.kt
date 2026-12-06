@@ -31,6 +31,7 @@ import com.example.dutch_ice_hockey_streamer.hockey.HockeyDiscoveryViewModel
 import com.example.dutch_ice_hockey_streamer.hockey.HockeyScheduleGame
 import com.example.dutch_ice_hockey_streamer.hockey.MAX_REGISTERED_HOCKEY_DIVISIONS
 import com.example.dutch_ice_hockey_streamer.hockey.formatGameClock
+import com.example.dutch_ice_hockey_streamer.hockey.hockeyPeriodLabel
 import com.example.dutch_ice_hockey_streamer.hockey.divisionLabel
 import com.example.dutch_ice_hockey_streamer.hockey.visibleEventWarning
 import java.time.Instant
@@ -207,7 +208,7 @@ fun HockeySettingsScreen(onBack: () -> Unit, viewModel: HockeyDiscoveryViewModel
                                     }
                                 } else {
                                     state.activeGame?.let { live ->
-                                        Text("Game ready · ${live.homeScore}-${live.awayScore} · P${live.period} · " +
+                                        Text("Game ready · ${live.homeScore}-${live.awayScore} · ${hockeyPeriodLabel(live.period)} · " +
                                             formatGameClock(live.remainingMillis),
                                             style = MaterialTheme.typography.bodySmall)
                                     }

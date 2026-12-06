@@ -104,6 +104,7 @@ window.hockeyThumbnailReady=function(gameId) {
  return Array.from(root.querySelectorAll('img')).every(img=>img.complete && img.naturalWidth>0);
 };
 function el(tag, cls, text) { const n=document.createElement(tag); if(cls)n.className=cls; if(text)n.textContent=text; return n }
+function periodLabel(period) { return period===4?'OT':period===5?'PS':`P${period||1}`; }
 function teamTitle(side,name) {
  const title=el('span','team-title'); title.dataset.side=side;
  if(media[side]) { const img=el('img'); img.src=media[side]; title.append(img); }
@@ -218,7 +219,7 @@ window.updateHockey=function(d) {
      else slot.textContent=side;
      return slot;
    }
-   score.append(broadcaster,teamLogo('HOME'),el('div','scorecell',String(d.homeScore || 0)),el('div','period',`${d.period || 1}${(d.period||1)===1?'ST':(d.period||1)===2?'ND':'RD'}`),
+   score.append(broadcaster,teamLogo('HOME'),el('div','scorecell',String(d.homeScore || 0)),el('div','period',(d.period||1)<=3?`${d.period || 1}${(d.period||1)===1?'ST':(d.period||1)===2?'ND':'RD'}`:periodLabel(d.period)),
      teamLogo('AWAY'),el('div','scorecell',String(d.awayScore || 0)),el('div','clock',d.clock || '20:00'));
    const footer=el('div','',''); footer.id='scoreFooter'; footer.textContent=d.scoreboardText || '';
    panel.append(score,footer); root.append(panel);
@@ -251,7 +252,7 @@ window.updateHockey=function(d) {
    rows.forEach(item=>{
      if(graphic==='EVENTS') {
        const event=el('div',`event ${item.type||'unknown'}`);
-       event.append(el('div','meta',`P${item.period||1} · ${item.time||'--:--'}`),el('div','headline',item.title||'EVENT'));
+       event.append(el('div','meta',`${periodLabel(item.period)} · ${item.time||'--:--'}`),el('div','headline',item.title||'EVENT'));
        if(media[item.imageKey] || (item.name && media.PLAYER_FALLBACK)) event.append(playerCard(item));
        event.append(el('div','detail',item.detail||''));
        grid.append(event);

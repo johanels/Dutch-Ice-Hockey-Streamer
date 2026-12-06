@@ -250,7 +250,8 @@ failures report when cached data is shown. Selecting a game caches its report
 and team rosters. Discovery caching is bounded to 64 responses and cached
 entries may be evicted. Starting a game freezes the prepared team and roster
 snapshots; match state restores paused after restart. The preview offers local
-score, period/clock correction and penalty controls, and seven transparent
+score, period/clock correction and penalty controls in one grayscale **Game controls**
+modal, and seven transparent
 graphics through the shared compositor. External URL and Social Stream Ninja
 layers remain active independently beneath the internal graphic; hiding the
 internal graphic pauses the local clock. The external URL and social session
@@ -260,6 +261,14 @@ configurable; team logos and player portraits are cached during preparation
 when available, with placeholders for unavailable or unsupported images.
 HockeyData reports, team details and image URLs have not been verified against
 an authorized live API. This is not yet qualified for production use.
+
+The live operator modal adapts between three landscape panels and stacked portrait
+controls, with a built-in jersey keypad and a separately scrolling active-penalty
+list. Commands apply immediately without dismissing it. P1/P2/P3 reset to 20:00
+paused on a period change; OT (stored period 4) resets to 5:00 paused; PS (stored
+period 5) resets to 00:00 and cannot run. Selecting the current period is a no-op.
+Penalty elapsed time carries over without treating the new period's initial
+clock as time played. OT/PS labels also appear in the internal broadcast graphic.
 
 ### Persistent game diagnostics
 

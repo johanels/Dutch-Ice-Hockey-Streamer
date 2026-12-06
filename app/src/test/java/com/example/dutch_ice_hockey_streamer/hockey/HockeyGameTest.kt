@@ -4,6 +4,34 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class HockeyGameTest {
+    @Test fun overtimeAndShootoutPauseAndPreservePenaltyCarryover() {
+        val before = HockeyGame("game").addPenalty("p", HockeySide.HOME, 2, null, 0)
+            .start(0).at(30_000)
+        val overtime = before.selectPeriod(4, 30_000)
+        assertEquals("OT", hockeyPeriodLabel(overtime.period))
+        assertEquals(300_000, overtime.remainingMillis)
+        assertNull(overtime.runningSinceMillis)
+        assertEquals(90_000, overtime.penalties.single().remainingMillis(overtime.elapsedMillis))
+        val shootout = overtime.start(40_000).selectPeriod(5, 50_000)
+        assertEquals("PS", hockeyPeriodLabel(shootout.period))
+        assertEquals(0, shootout.remainingMillis)
+        assertNull(shootout.start(60_000).runningSinceMillis)
+        assertEquals(80_000, shootout.penalties.single().remainingMillis(shootout.elapsedMillis))
+        assertEquals(PERIOD_MILLIS, shootout.selectPeriod(3, 60_000).remainingMillis)
+    }
+
+    @Test fun selectingCurrentPeriodDoesNotResetClock() {
+        val game = HockeyGame("game").start(0).at(10_000)
+        assertEquals(game, game.selectPeriod(1, 10_000))
+    }
+
+    @Test fun correctionsRespectOvertimeAndShootoutLimits() {
+        val overtime = HockeyGame("game").selectPeriod(4, 0)
+        assertThrows(IllegalArgumentException::class.java) { overtime.correctClock(301_000, 0) }
+        assertThrows(IllegalArgumentException::class.java) { HockeyGame("game", period = 5, remainingMillis = 1) }
+        assertEquals(0, overtime.correctPeriodClock(5, 0, 0).elapsedMillis)
+    }
+
     @Test fun clockStopsAtEndAndPenaltiesCarryAcrossPeriods() {
         var game = HockeyGame("game").correctClock(30_000, 0)
             .addPenalty("p", HockeySide.HOME, 2, null, 0).start(0).at(40_000)

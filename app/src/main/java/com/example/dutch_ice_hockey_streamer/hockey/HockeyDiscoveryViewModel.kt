@@ -606,17 +606,22 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
     }
 
     fun correctClock(period: Int, minutes: Int, seconds: Int) {
-        if (period !in 1..3 || minutes !in 0..20 || seconds !in 0..59 || (minutes == 20 && seconds != 0)) {
+        if (period !in 1..5 || minutes !in 0..20 || seconds !in 0..59 ||
+            (minutes * 60L + seconds) * 1_000L > periodDurationMillis(period)) {
             AppLog.w("Hockey", "Rejected invalid clock correction period=$period minutes=$minutes seconds=$seconds")
             return
         }
         val current = _state.value.activeGame ?: return
         val now = SystemClock.elapsedRealtime()
         val corrected = current.correctPeriodClock(period, (minutes * 60L + seconds) * 1_000L, now)
-        logGame("Clock corrected from P${current.period} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
-        logGameEvent("Clock corrected from P${current.period} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
+        logGame("Clock corrected from ${hockeyPeriodLabel(current.period)} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
+        logGameEvent("Clock corrected from ${hockeyPeriodLabel(current.period)} ${formatGameClock(current.at(now).remainingMillis)}", corrected)
         _state.update { it.copy(activeGame = corrected) }
         persist()
+    }
+
+    fun selectPeriod(period: Int) = updateGame("Period selected ${hockeyPeriodLabel(period)}") {
+        it.selectPeriod(period, SystemClock.elapsedRealtime())
     }
 
     fun adjustClock(deltaSeconds: Int) {
@@ -625,7 +630,7 @@ class HockeyDiscoveryViewModel(application: Application) : AndroidViewModel(appl
         val now = SystemClock.elapsedRealtime()
         val atNow = current.at(now)
         val remaining = (atNow.remainingMillis + deltaSeconds * 1_000L)
-            .coerceIn(0L, PERIOD_MILLIS)
+            .coerceIn(0L, periodDurationMillis(atNow.period))
         val corrected = atNow.correctClock(remaining, now)
         logGame("Clock adjusted delta=$deltaSeconds", corrected)
         logGameEvent("Clock adjusted delta=$deltaSeconds", corrected)

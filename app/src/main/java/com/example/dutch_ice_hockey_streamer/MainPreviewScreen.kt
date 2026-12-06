@@ -1406,17 +1406,9 @@ fun MainPreviewScreen(
                                         modifier = Modifier.weight(1f),
                                         selected = hockeyState.graphic != null,
                                         onClick = { hockeyDialog = HockeyOperatorDialog.OVERLAY })
-                                    CameraRailAction(Icons.Default.Add, "Adjust score",
+                                    CameraRailAction(Icons.Default.SportsHockey, "Game controls",
                                         modifier = Modifier.weight(1f),
-                                        onClick = { hockeyDialog = HockeyOperatorDialog.SCORE })
-                                }
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    CameraRailAction(Icons.Default.AccessTime, "Correct clock or period",
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { hockeyDialog = HockeyOperatorDialog.CLOCK })
-                                    CameraRailAction(Icons.Default.Warning, "Manage penalties",
-                                        modifier = Modifier.weight(1f),
-                                        onClick = { hockeyDialog = HockeyOperatorDialog.PENALTIES })
+                                        onClick = { hockeyDialog = HockeyOperatorDialog.GAME })
                                 }
                                 Spacer(Modifier.height(5.dp))
                             }

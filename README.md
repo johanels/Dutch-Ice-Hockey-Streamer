@@ -65,7 +65,7 @@ scheduled local time/timezone, venue, and broadcaster. Review before creating.
 Lineups, credentials, internal IDs and raw HockeyData responses are excluded.
 Existing YouTube broadcasts are not renamed and their audience is not changed. Preparing a ready broadcast may enable its private monitor; other production settings are preserved.
 
-Setup/operator dialogs share the game picker's large rounded panel, header close
+Setup dialogs share the game picker's large rounded panel, header close
 control, scrollable content, and consistent action layout. Broadcast creation
 shows persistent progress messages for creation, preview preparation, stream
 setup, thumbnail upload, and connection setup. Editing and dismissal are disabled
@@ -79,6 +79,20 @@ returning from Android Settings refreshes permission state without restarting th
 Music-library permission is optional and does not block the camera preview.
 
 HockeyData setup validates an authorized API key, then lets you register up to three league, season, and division combinations after checking schedule access with the reference site. Manage them in **Settings → HockeyData API** and use their division-name buttons to browse games. Unavailable competitions must be registered again. Branding includes broadcaster name, optional logo, start/standby/end messages, and scoreboard text. You can use the app without either integration.
+
+During a game, tap **Game controls** in the preview to open one grayscale modal.
+Clock corrections (`+60`, `+10`, `+1`, `-1`, `-10`, `-60` seconds), period
+selection (`P1`, `P2`, `P3`, `OT`, `PS`), both teams' score `+`/`-` buttons,
+and penalty registration remain available together. Select the penalized team,
+enter up to three jersey digits on the built-in keypad, choose 2, 4 or 5 minutes,
+then tap **Add**. Tap an active penalty to clear it; long penalty lists scroll
+inside their panel without displacing the controls. Changes apply immediately;
+**Done** only closes the modal. Selecting a different regular period resets to
+20:00 paused, OT to 5:00 paused, and PS to 00:00 with clock adjustments disabled.
+Penalties carry over; clock corrections also adjust penalty time. The microphone
+control still starts/pauses the local clock as before; opening the modal does not
+pause the game or interrupt streaming. Graphic selection remains a separate
+preview action.
 
 ### YouTube developer setup and privacy
 
